@@ -85,11 +85,11 @@ local function poll()
   local active, count = R.read_sessions()
   active = active or R.fx_playing()
   -- Promview alerts written by the desktop layer, only shown by the HUD; old ones are stale.
-  local alerts = layout == "hud" and R.read_alerts() or nil
+  local alerts = R.is_hud(layout) and R.read_alerts() or nil
   if alerts and os.time() - alerts.fetched > 300 then alerts.ok, alerts.error = false, "stale" end
   R.set_alerts(alerts)
   -- Grafana graphs, same rule.
-  local metrics = layout == "hud" and R.read_metrics() or nil
+  local metrics = R.is_hud(layout) and R.read_metrics() or nil
   if metrics and os.time() - metrics.fetched > 300 then metrics.ok, metrics.error = false, "stale" end
   R.set_metrics(metrics)
   active = active or ((alerts or metrics) and R.board_moving()) -- a pulsing graph, a blinking alert

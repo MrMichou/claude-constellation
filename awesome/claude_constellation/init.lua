@@ -141,7 +141,7 @@ local function tick()
   local visible = not (battery and ON_BATTERY == "off")
   if box then box.visible = visible end
 
-  local alerts_shown = layout == "hud" and (R.alerts() ~= nil or R.metrics() ~= nil)
+  local alerts_shown = R.is_hud(layout) and (R.alerts() ~= nil or R.metrics() ~= nil)
   active = active or (alerts_shown and R.board_moving()) -- a pulsing graph, a blinking alert
   if not visible or (count == 0 and not alerts_shown) then
     if anim.started then anim:stop(); redraw() end -- one last frame clears the old nodes
@@ -216,7 +216,7 @@ local function promview_done(body, err, auth, via)
   if promview_again then promview_again = false; promview_poll() end
 end
 function promview_poll()
-  if not promview or layout ~= "hud" or not (box and box.visible) then return end
+  if not promview or not R.is_hud(layout) or not (box and box.visible) then return end
   if promview_busy then promview_again = true; return end
   promview_busy, promview_last = true, os.time()
   if promview_via_bus() then
@@ -265,7 +265,7 @@ local grafana = Grafana.read_config()
 local grafana_busy, grafana_last = false, 0
 local GRAFANA_CONNECTING = { ok = false, graphs = {} } -- until the first poll
 local function grafana_poll()
-  if not grafana or layout ~= "hud" or not (box and box.visible) or grafana_busy then return end
+  if not grafana or not R.is_hud(layout) or not (box and box.visible) or grafana_busy then return end
   grafana_busy, grafana_last = true, os.time()
   local cfg = grafana
   awful.spawn.easy_async(Grafana.command(cfg), function(stdout, stderr, _, code)
@@ -334,6 +334,7 @@ end
 -- The choice is kept for the next start and for the lock screen; picking one while the layer
 -- is off switches it back on. Returns the layout shown.
 local function set_layout(name)
+  name = R.layout_name(name)
   local list, i = R.LAYOUTS, 1
   for j, l in ipairs(list) do if l == layout then i = j end end
   if name == "next" or name == nil or name == "prev" then
@@ -364,6 +365,7 @@ local function hidden_list()
   return out
 end
 local function set_layout_enabled(name, on)
+  name = R.layout_name(name)
   local known = false
   for _, l in ipairs(R.LAYOUTS) do if l == name then known = true end end
   if not known then return hidden_list() end

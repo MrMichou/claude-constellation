@@ -548,12 +548,23 @@ describe("render.lua", function()
     end)
 
     it("lists the layouts, constellation first", function()
-      assert.are.same({ "constellation", "lanes", "cards", "resources", "kanban", "radar", "strip", "hud",
-        "popup", "zen", "treemap", "flow", "tree", "obsi-constellation" }, R.LAYOUTS)
+      assert.are.same({ "constellation", "lanes", "cards", "resources", "kanban", "radar", "strip",
+        "hud-promview", "hud-alerta", "popup", "zen", "treemap", "flow", "tree", "obsi-constellation" },
+        R.LAYOUTS)
     end)
 
-    it("kanban, strip, hud and popup put the session that needs you first", function()
-      for _, layout in ipairs({ "kanban", "strip", "hud", "popup" }) do
+    it("still reads the old hud as hud-promview", function()
+      local cache = H.tmpdir()
+      R.set_cache_dir(cache)
+      assert.is_true(R.write_layout("hud"))
+      assert.are.equal("hud-promview", R.read_layout())
+      H.rmrf(cache)
+      assert.are.equal("hud-alerta", R.layout_name("hud-alerta"))
+      assert.is_true(R.is_hud("hud-alerta") and R.is_hud("hud-promview") and not R.is_hud("kanban"))
+    end)
+
+    it("kanban, strip, the huds and popup put the session that needs you first", function()
+      for _, layout in ipairs({ "kanban", "strip", "hud-promview", "hud-alerta", "popup" }) do
         local texts = draw({ layout = layout }).texts
         local first_name
         for _, t in ipairs(texts) do

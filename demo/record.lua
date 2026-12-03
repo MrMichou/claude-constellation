@@ -6,7 +6,8 @@
 --     [scenario]
 -- "layouts" cycles through every layout (R.LAYOUTS), an equal share of the time each;
 -- "layout:<name>" shows that one only.
--- "promview" is the hud layout with a board of made-up Promview alerts, under a 36px bar.
+-- "promview" is the hud layout with a board of made-up Promview alerts, under a 36px bar;
+-- "alerta" the same board in the hud-alerta layout.
 -- Scenarios: "sessions" (default, four everyday sessions), "effects" (the same, plus a session
 -- starting mid-way, to show every event effect) and "workflow" (a big multi-agent workflow
 -- fanning out to ~30 subagents, to show runners being grouped and ungrouped).
@@ -151,7 +152,7 @@ for _, s in pairs(S) do save(s) end
 
 -- Made-up Promview snapshot (alert name, severity, instances, minutes since the newest started,
 -- summary when there is no instance), parsed by the real promview.lua.
-if MODE == "promview" then
+if MODE == "promview" or MODE == "alerta" then
   local P = dofile(DIR .. "../awesome/claude_constellation/promview.lua")
   local ALERTS = {
     { "PostgresPrimaryDown", "critical", { "pg-main-01:9187" }, 3 },
@@ -301,7 +302,10 @@ end
 
 local surface = cairo.ImageSurface.create(cairo.Format.RGB24, W, H)
 local opts = { private = MODE == "lock" }
-if MODE == "promview" then opts.layout, opts.area = "hud", { x = 0, y = 36, w = W, h = H - 36 } end
+if MODE == "promview" or MODE == "alerta" then
+  opts.layout = MODE == "alerta" and "hud-alerta" or "hud-promview"
+  opts.area = { x = 0, y = 36, w = W, h = H - 36 }
+end
 opts.layout = MODE:match("^layout:(.+)$") or opts.layout
 local layout_time = SECONDS / #R.LAYOUTS
 local PREROLL = 2 -- seconds rendered but not saved, so nodes have faded in and settled

@@ -195,7 +195,7 @@ describe("HUD with Grafana", function()
   local function draw(opts)
     local cr, rec = H.recorder()
     opts = opts or {}
-    opts.layout = "hud"
+    opts.layout = "hud-promview"
     R.draw(cr, 1920, 1080, opts)
     return rec
   end
@@ -314,12 +314,12 @@ describe("HUD with Grafana", function()
     R.set_metrics(metrics(4))
     for _, static in ipairs({ false, true }) do
       local surf = cairo.ImageSurface.create(cairo.Format.RGB24, 1920, 1080)
-      R.draw(cairo.Context(surf), 1920, 1080, { layout = "hud", static = static })
+      R.draw(cairo.Context(surf), 1920, 1080, { layout = "hud-promview", static = static })
       surf:finish()
     end
     R.set_alerts(nil)
     local surf = cairo.ImageSurface.create(cairo.Format.RGB24, 1920, 1080)
-    R.draw(cairo.Context(surf), 1920, 1080, { layout = "hud" })
+    R.draw(cairo.Context(surf), 1920, 1080, { layout = "hud-promview" })
     surf:finish()
   end)
 end)
