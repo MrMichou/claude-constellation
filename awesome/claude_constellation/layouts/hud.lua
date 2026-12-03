@@ -1,7 +1,8 @@
 -- HUD: a compact column on the right edge, most urgent session first, meant to stay visible
 -- beside your windows. A pending permission gets a ring. With Promview set up, the rest of the
 -- desktop becomes an alert board behind the windows: the count per severity, then one card per
--- alert name, most severe first. Grafana mini graphs sit in the header right of the counts, or
+-- alert name, most severe first (hud-promview), or an Alerta-like table, one row per alert
+-- (hud-alerta). Grafana mini graphs sit in the header right of the counts, or
 -- fill the board when there is no Promview.
 
 -- Monospace: cut a string to what fits in maxw pixels, with an ellipsis (UTF-8 safe).
@@ -77,25 +78,158 @@ local function card(K, cr, g, x, y, cw, ch, f, col, blink)
   end
 end
 
+-- The poll state for the header: text and colour, or nil.
+local function poll_status(K, P, t)
+  local C = K.C
+  if P.auth then
+    return P.via == "desktop" and "sign in needed: sign in from the Promview tray"
+      or "sign in needed: run constellation-promview-login", C.permission
+  elseif not P.ok then return P.error and ("unreachable · " .. P.error) or "connecting…", C.permission
+  elseif P.fetched then
+    return "updated " .. K.ago(t, P.fetched) .. (t - P.fetched < 60 and "" or " ago"), C.dim
+  end
+end
+
+-- Alerta style: severity chips in the header, then one table row per alert (silenced ones hidden,
+-- and counted in the header), the whole row tinted
+-- with its severity (Alerta's hues: critical red, warning blue, informational green), the badge
+-- in the first column. Same header contract as board(): returns where the chips end.
+local ALERTA_COLUMNS = { -- title, share of the width (the last one takes the rest)
+  { "SEVERITY", 0 }, { "STATUS", 0 }, { "AGE", 0 }, { "RESOURCE", 0.22 }, { "EVENT", 0.3 }, { "TEXT", 1 },
+}
+local function alerta_board(K, cr, x0, y0, x1, y1, f, split)
+  local C, P = K.C, f.alerts
+  local col = { critical = C.kind.mcp, warning = C.kind.file, info = C.kind.shell }
+  local t = f.t
+  local blink = f.static and 1 or 0.55 + 0.45 * math.sin(t * 3)
+
+  K.bold(cr, true); K.text(cr, "PROMVIEW", x0, y0 + 14, 12, C.dim, 1); K.bold(cr, false)
+  local status, scol = poll_status(K, P, t)
+  if status and not split then
+    K.text(cr, fit(K, cr, status, 10, (x1 - x0) / 2), x1, y0 + 14, 10, scol, 1, "right")
+  end
+  -- Rows: the alerts as polled, or one per group and place (a lock-screen cache from before the
+  -- alerts were kept in it). Silenced ones are left out, and out of the chips' counts.
+  local all = P.alerts or {}
+  if #all == 0 then
+    all = {}
+    for _, g in ipairs(P.groups or {}) do
+      for i = 1, math.max(1, #g.where) do
+        all[#all + 1] = { name = g.name, severity = g.severity, instance = g.where[i],
+          starts = i == 1 and g.newest or nil, suppressed = g.suppressed }
+      end
+    end
+  end
+  local rows, silenced, hidden = {}, { critical = 0, warning = 0, info = 0 }, 0
+  for _, a in ipairs(all) do
+    if a.suppressed then
+      silenced[a.severity] = (silenced[a.severity] or 0) + 1
+      hidden = hidden + 1
+    else rows[#rows + 1] = a end
+  end
+
+  -- Chips: "Critical 3", filled with the severity's colour.
+  local x = x0
+  for _, sev in ipairs(SEVERITIES) do
+    local n = math.floor(math.max(0, ((P.counts or {})[sev] or 0) - (silenced[sev] or 0)))
+    local label = sev:sub(1, 1):upper() .. sev:sub(2) .. "  " .. n
+    K.bold(cr, true)
+    local lw = K.text_width(cr, label, 12) + 20
+    K.set(cr, col[sev], (n > 0 and 0.9 or 0.25) * (P.ok and 1 or 0.5))
+    K.rrect(cr, x, y0 + 26, lw, 24, 5); cr:fill()
+    K.text(cr, label, x + 10, y0 + 43, 12, n > 0 and C.bg or C.fg, n > 0 and 1 or 0.5)
+    K.bold(cr, false)
+    x = x + lw + 10
+  end
+  local right = x - 10
+  local total = math.floor(math.max((P.total or 0) - hidden, #rows))
+  local note
+  if P.ok and total == 0 then note = hidden > 0 and "No active alerts" or "No firing alerts" end
+  if note then
+    K.text(cr, note, x + 10, y0 + 43, 14, C.kind.shell, 1)
+    right = x + 10 + K.text_width(cr, note, 14)
+    x = right + 10
+  end
+  if hidden > 0 then
+    local msg = hidden .. " silenced hidden"
+    K.text(cr, msg, x + 10, y0 + 42, 11, C.dim, 1)
+    right = x + 10 + K.text_width(cr, msg, 11)
+  end
+  if status and split then
+    K.bold(cr, true); local sx = x0 + K.text_width(cr, "PROMVIEW", 12) + 12; K.bold(cr, false)
+    K.text(cr, fit(K, cr, status, 10, math.max(40, right - sx)), sx, y0 + 14, 10, scol, 1)
+  end
+
+  local top = y0 + (split and 110 or 66)
+  local rh, size = 24, 11
+  local width = x1 - x0
+  -- Fixed columns sized to their content, the others share what is left.
+  K.bold(cr, true)
+  local fixed = { K.text_width(cr, "critical", size) + 24, K.text_width(cr, "STATUS", 10) + 16,
+    K.text_width(cr, "AGE  ", 10) + K.text_width(cr, "00d", size) }
+  K.bold(cr, false)
+  local rest = width - fixed[1] - fixed[2] - fixed[3]
+  local xs, ws = {}, {}
+  local cx = x0
+  for i, c in ipairs(ALERTA_COLUMNS) do
+    local w = fixed[i] or (i == #ALERTA_COLUMNS and (x0 + width - cx) or rest * c[2])
+    xs[i], ws[i] = cx, w
+    cx = cx + w
+  end
+  -- Header row.
+  K.set(cr, C.fg, 0.08); cr:rectangle(x0, top, width, rh); cr:fill()
+  K.bold(cr, true)
+  for i, c in ipairs(ALERTA_COLUMNS) do K.text(cr, c[1], xs[i] + 8, top + 16, 10, C.dim, 1) end
+  K.bold(cr, false)
+  local fits = math.max(0, math.floor((y1 - top - rh) / rh))
+  local shown = math.min(#rows, fits)
+  if shown < total and shown == fits then shown = shown - 1 end -- the last row says how many are left
+  for i = 1, shown do
+    local a = rows[i]
+    local y = top + i * rh
+    local c = col[a.severity] or col.info
+    local A = P.ok and 1 or 0.5
+    local tint = a.severity == "critical" and blink or 1
+    K.set(cr, c, 0.18 * A * tint); cr:rectangle(x0, y, width, rh - 1); cr:fill()
+    -- Badge.
+    K.set(cr, c, A * tint); K.rrect(cr, xs[1] + 6, y + 4, ws[1] - 12, rh - 9, 4); cr:fill()
+    K.bold(cr, true)
+    K.text(cr, a.severity, xs[1] + ws[1] / 2, y + 16, size, C.bg, A, true)
+    K.bold(cr, false)
+    local fresh = a.starts and t - a.starts < NEW
+    local cells = {
+      [2] = { "open", C.dim },
+      [3] = { age(K, t, a.starts), fresh and c or C.fg },
+      [4] = { a.instance or "", C.fg },
+      [5] = { a.name, C.fg, true },
+      [6] = { a.summary or "", C.dim },
+    }
+    for j = 2, #ALERTA_COLUMNS do
+      local cell = cells[j]
+      if cell[3] then K.bold(cr, true) end
+      K.text(cr, fit(K, cr, cell[1], size, ws[j] - 16), xs[j] + 8, y + 16, size, cell[2], A)
+      if cell[3] then K.bold(cr, false) end
+    end
+  end
+  if shown < total and shown >= 0 then
+    K.text(cr, "+" .. (total - shown) .. " more alerts", x0 + width / 2, top + (shown + 1) * rh + 16, 11,
+      C.dim, 1, true)
+  end
+  return right
+end
+
 -- split: Grafana graphs take the header right of the counts, so the poll state goes after the
 -- PROMVIEW title instead of the right end. Returns where the counts end.
-local function board(K, cr, x0, y0, x1, y1, f, split)
+local function board(K, cr, x0, y0, x1, y1, f, split, style)
   local C, P = K.C, f.alerts
+  if style == "alerta" then return alerta_board(K, cr, x0, y0, x1, y1, f, split) end
   local col = { critical = C.kind.mcp, warning = C.permission, info = C.kind.search }
   local t = f.t
   local blink = f.static and 1 or 0.55 + 0.45 * math.sin(t * 3)
 
   -- Header: the count per severity, large, and the poll state.
   K.bold(cr, true); K.text(cr, "PROMVIEW", x0, y0 + 14, 12, C.dim, 1); K.bold(cr, false)
-  local status, scol
-  if P.auth then
-    status = P.via == "desktop" and "sign in needed: sign in from the Promview tray"
-      or "sign in needed: run constellation-promview-login"
-    scol = C.permission
-  elseif not P.ok then status, scol = P.error and ("unreachable · " .. P.error) or "connecting…", C.permission
-  elseif P.fetched then
-    status, scol = "updated " .. K.ago(t, P.fetched) .. (t - P.fetched < 60 and "" or " ago"), C.dim
-  end
+  local status, scol = poll_status(K, P, t)
   if status and not split then
     K.text(cr, fit(K, cr, status, 10, (x1 - x0) / 2), x1, y0 + 14, 10, scol, 1, "right")
   end
@@ -277,14 +411,16 @@ local function graphs(K, cr, x0, y0, x1, y1, f, compact)
   end
 end
 
-return function(K, cr, w, h, f)
+-- style: "promview" (counts and cards) or "alerta" (the table); see hud-promview.lua and
+-- hud-alerta.lua, the two layouts drawn by this file.
+return function(K, cr, w, h, f, style)
   local margin = 20
   local area = f.area or { x = 0, y = 0, w = w, h = h }
   local right = area.x + area.w - margin
   if #f.list > 0 then right = sessions(K, cr, w, h, f, margin) - 28 end
   local x0, y0, y1 = area.x + margin + 8, area.y + margin, area.y + area.h - margin
   if f.alerts then
-    local counts = board(K, cr, x0, y0, right, y1, f, f.metrics ~= nil)
+    local counts = board(K, cr, x0, y0, right, y1, f, f.metrics ~= nil, style)
     -- Grafana in the header, right of the counts, above the alert cards.
     if f.metrics then graphs(K, cr, math.max(counts + 40, x0 + 300), y0, right, y0 + 92, f, true) end
   elseif f.metrics then

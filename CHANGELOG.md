@@ -6,6 +6,12 @@ All notable changes to claude-constellation are documented here. This project fo
 
 ## [Unreleased]
 
+### Added
+- **hud-alerta layout**: the HUD with the Promview board drawn like the Alerta console: severity chips, then one row per alert tinted with its severity (badge, status, age, resource, event, text). It sits next to the cards board, and both work on the lock screen.
+
+### Changed
+- The `hud` layout is now called `hud-promview`. `hud` is still accepted everywhere (a saved choice, `constellation-layout hud`) and means hud-promview.
+
 ## [0.5.1] - 2026-11-10
 
 ### Changed

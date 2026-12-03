@@ -56,6 +56,7 @@ describe("promview.lua", function()
       assert.are.equal(500, cfg.limit)
       assert.are.same({ "team=platform", "severity!=info" }, cfg.match)
     end)
+
   end)
 
   it("asks for firing alerts with url-encoded matchers", function()
@@ -156,7 +157,7 @@ describe("HUD with Promview", function()
   local function draw(opts)
     local cr, rec = H.recorder()
     opts = opts or {}
-    opts.layout = "hud"
+    opts.layout = opts.layout or "hud-promview"
     R.draw(cr, 1920, 1080, opts)
     return rec
   end
@@ -283,6 +284,72 @@ describe("HUD with Promview", function()
     assert.is_nil(R.read_alerts())
   end)
 
+  describe("hud-alerta", function()
+    local function alerta(opts) opts = opts or {}; opts.layout = "hud-alerta"; return draw(opts) end
+
+    it("draws one row per alert under severity chips, instead of the cards", function()
+      R.set_alerts(snapshot(3))
+      local rec = alerta()
+      assert.is_true(rec.has_text("PROMVIEW"))
+      assert.is_true(rec.has_text("Critical  1"))
+      assert.is_true(rec.has_text("Warning  2"))
+      assert.is_true(rec.has_text("SEVERITY"))
+      assert.is_nil(rec.text_matching("^×")) -- no card counts
+      for i = 1, 3 do
+        local _, yn = pos(rec, "Alert" .. i)
+        local _, yh = pos(rec, "host" .. i)
+        assert.are.equal(yn, yh) -- name and instance on the same row
+      end
+      local _, y1 = pos(rec, "Alert1")
+      local _, y2 = pos(rec, "Alert2")
+      assert.is_true(y2 > y1) -- the critical one first
+      assert.is_nil(draw().text_matching("^SEVERITY$")) -- hud-promview keeps the cards
+    end)
+
+    it("hides silenced alerts, out of the counts too, and says how many", function()
+      local s = snapshot(3)
+      s.alerts[1].suppressed = true -- the critical one
+      R.set_alerts(s)
+      local rec = alerta()
+      assert.is_nil(rec.text_matching("^Alert1$"))
+      assert.is_true(rec.has_text("Alert2"))
+      assert.is_true(rec.has_text("Critical  0"))
+      assert.is_true(rec.has_text("1 silenced hidden"))
+      for _, a in ipairs(s.alerts) do a.suppressed = true end
+      assert.is_true(alerta().has_text("No active alerts"))
+    end)
+
+    it("caps the rows to the screen and says how many more", function()
+      R.set_alerts(snapshot(200))
+      assert.is_truthy(alerta().text_matching("^%+%d+ more alerts$"))
+    end)
+
+    it("keeps the rows on the lock screen", function()
+      local s = snapshot(3)
+      s.fetched = 1234
+      s.alerts[3].suppressed = true
+      assert.is_true(R.write_alerts(s))
+      local c = R.read_alerts()
+      assert.are.equal(3, #c.alerts)
+      assert.are.equal("host2", c.alerts[2].instance)
+      assert.is_true(c.alerts[3].suppressed)
+      R.set_alerts(c)
+      local rec = alerta({ private = true })
+      assert.is_true(rec.has_text("SEVERITY"))
+      assert.is_true(rec.has_text("host2"))
+      assert.is_nil(rec.text_matching("^host3$"))
+    end)
+
+    it("builds its rows from the groups of an older cache", function()
+      local s = snapshot(2)
+      s.alerts = {}
+      R.set_alerts(s)
+      local rec = alerta()
+      assert.is_true(rec.has_text("Alert2"))
+      assert.is_true(rec.has_text("host2"))
+    end)
+  end)
+
   it("cuts long names to the card", function()
     local s = snapshot(1)
     s.groups[1].name = string.rep("é", 200)
@@ -290,7 +357,7 @@ describe("HUD with Promview", function()
     local cr, rec = H.recorder()
     -- Monospace stand-in: 8px per character.
     function cr.text_extents(_, str) return { width = 8 * select(2, str:gsub("[^\128-\191]", "")) } end
-    R.draw(cr, 1920, 1080, { layout = "hud" })
+    R.draw(cr, 1920, 1080, { layout = "hud" }) -- the old name: hud-promview
     local name = rec.text_matching("^é")
     assert.is_truthy(name:match("…$"))
     assert.is_true(#name < 200)

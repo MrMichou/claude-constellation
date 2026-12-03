@@ -984,8 +984,13 @@ end
 -- { t, ta (animation clock, frozen while static), static, private, list (sessions), links, gen,
 -- alerts (Promview, see R.set_alerts), metrics (Grafana, see R.set_metrics), area (the screen's
 -- workarea {x, y, w, h}: what the bars leave, nil for the whole frame) }.
-R.LAYOUTS = { "constellation", "lanes", "cards", "resources", "kanban", "radar", "strip", "hud", "popup",
-  "zen", "treemap", "flow", "tree", "obsi-constellation" }
+R.LAYOUTS = { "constellation", "lanes", "cards", "resources", "kanban", "radar", "strip", "hud-promview",
+  "hud-alerta", "popup", "zen", "treemap", "flow", "tree", "obsi-constellation" }
+-- Old names still accepted (a saved choice, constellation-layout hud), and what they mean now.
+R.LAYOUT_ALIASES = { hud = "hud-promview" }
+function R.layout_name(name) return R.LAYOUT_ALIASES[name] or name end
+-- The HUD layouts are the ones that show the Promview / Grafana board.
+function R.is_hud(name) return name == "hud-promview" or name == "hud-alerta" end
 -- Obsidian vaults and their graph, for the obsi-constellation layout (paths overridable for specs).
 R.obsidian = dofile(DIR .. "obsidian.lua")
 K.obsidian = R.obsidian
@@ -994,7 +999,7 @@ for _, name in ipairs(R.LAYOUTS) do layouts[name] = dofile(DIR .. "layouts/" .. 
 
 -- The chosen layout, shared by the desktop layer and the lock-screen saver.
 function R.read_layout()
-  local name = read_line(R.CACHE_DIR .. "layout")
+  local name = R.layout_name(read_line(R.CACHE_DIR .. "layout"))
   return layouts[name] and name or R.LAYOUTS[1]
 end
 function R.write_layout(name)
@@ -1010,7 +1015,8 @@ function R.read_hidden_layouts()
   local hidden = {}
   local f = io.open(R.CACHE_DIR .. "layouts-hidden", "r")
   if not f then return hidden end
-  for name in f:lines() do
+  for line in f:lines() do
+    local name = R.layout_name(line)
     if layouts[name] then hidden[name] = true end
   end
   f:close()
@@ -1058,7 +1064,8 @@ function R.alerts() return alerts end
 
 -- Nested JSON for the cache (json.lua's encoder only does flat objects). Tables with a [1], or
 -- under one of ARRAY_KEYS (so an empty one stays an array), are arrays.
-local ARRAY_KEYS = { where = true, groups = true, graphs = true, series = true, ts = true, vs = true }
+local ARRAY_KEYS = { where = true, groups = true, alerts = true, graphs = true, series = true, ts = true,
+  vs = true }
 local function encode(v, arrays)
   local t = type(v)
   if t == "string" then
@@ -1081,13 +1088,21 @@ local function encode(v, arrays)
 end
 
 local ALERTS_FILE = "promview.json"
+local CACHED_ALERTS = 150 -- rows for hud-alerta on the lock screen; more never fit
+local ALERT_FIELDS = { "name", "severity", "instance", "summary", "starts", "suppressed" }
 function R.write_alerts(state)
   if not state then os.remove(R.CACHE_DIR .. ALERTS_FILE); return true end
   local f = io.open(R.CACHE_DIR .. ALERTS_FILE, "w")
   if not f then return false end
+  local list = {}
+  for i = 1, math.min(CACHED_ALERTS, #(state.alerts or {})) do
+    local a, row = state.alerts[i], {}
+    for _, k in ipairs(ALERT_FIELDS) do row[k] = a[k] end
+    list[i] = row
+  end
   f:write(encode({ ok = state.ok == true, error = state.error, auth = state.auth, via = state.via,
     fetched = state.fetched or 0, total = state.total or 0, counts = state.counts or {},
-    groups = state.groups or {} }))
+    groups = state.groups or {}, alerts = list }))
   f:close()
   return true
 end
@@ -1103,7 +1118,14 @@ function R.read_alerts()
     if type(g.where) ~= "table" then g.where = {} end
     g.count, g.newest = tonumber(g.count) or 0, tonumber(g.newest)
   end
-  d.alerts = {}
+  local list = {}
+  for _, a in ipairs(type(d.alerts) == "table" and d.alerts or {}) do
+    if type(a) == "table" and type(a.name) == "string" then
+      a.starts, a.suppressed = tonumber(a.starts), a.suppressed == true
+      list[#list + 1] = a
+    end
+  end
+  d.alerts = list
   return d
 end
 
@@ -1209,7 +1231,7 @@ function R.draw(cr, w, h, opts)
   end
   set(cr, C.bg); cr:paint()
   bold = nil; K.bold(cr, false) -- a fresh context starts with the default font
-  local layout = layouts[opts.layout] or layouts.constellation
+  local layout = layouts[R.layout_name(opts.layout)] or layouts.constellation
   layer.used = false
   layout(K, cr, w, h, f)
   if not layer.used and layer.surf then -- a full-screen surface: freed once unused

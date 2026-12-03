@@ -29,7 +29,7 @@ Five more put the sessions that need you first:
 - **kanban**: columns Needs you / Working / Done / Asleep; the left one is your to-do list.
 - **radar**: the last 30 minutes as a clock face, one ring per session, the most urgent session in the middle.
 - **strip**: a band across the top of the screen, one chip per session with a 10-minute activity sparkline.
-- **hud**: a compact column on the right edge, to stay visible beside your windows. With [Promview](#promview-alerts-in-the-hud) set up, the rest of the desktop becomes a board of its firing alerts, behind your windows.
+- **hud-promview** and **hud-alerta**: a compact column on the right edge, to stay visible beside your windows. With [Promview](#promview-alerts-in-the-hud) set up, the rest of the desktop becomes a board of its firing alerts, behind your windows: counts and cards in hud-promview, an Alerta-like table in hud-alerta. (`hud`, the old name, still means hud-promview.)
 - **popup**: the session list as a key binding would show it over your windows (display only for now).
 
 Four more show where the work goes:
@@ -88,8 +88,8 @@ From a terminal, or any script:
 ```sh
 constellation-layout            # next layout (same as `next`)
 constellation-layout prev
-constellation-layout kanban     # constellation, lanes, cards, resources, kanban, radar, strip, hud, popup,
-                                # zen, treemap, flow, tree, obsi-constellation
+constellation-layout kanban     # constellation, lanes, cards, resources, kanban, radar, strip,
+                                # hud-promview, hud-alerta, popup, zen, treemap, flow, tree, obsi-constellation
 ```
 
 `install.js` links the command (and `constellation-menu`, and `constellation-eco`, see [How it works](#how-it-works)) into `~/.local/bin`; it talks to the running Awesome through `awesome-client`. A notification shows the new layout.
@@ -126,10 +126,12 @@ end, { description = "Switch Claude constellation off/on", group = "awesome" })
 
 ### Promview alerts in the HUD
 
-The hud layout can also turn the rest of the desktop into a board of the alerts firing in a [Promview](https://github.com/cropalato/promview) instance (an operational console for Prometheus Alertmanager), drawn behind your windows like the rest of the layer. The sessions stay on the right edge; the board fills the space left of them, under your bars:
+The hud layouts can also turn the rest of the desktop into a board of the alerts firing in a [Promview](https://github.com/cropalato/promview) instance (an operational console for Prometheus Alertmanager), drawn behind your windows like the rest of the layer. The sessions stay on the right edge; the board fills the space left of them, under your bars:
 
 - the count of critical, warning and info alerts, in large type;
 - one card per alert name, critical first (its bar pulses), then by how many fire: the count, how long ago the newest one started (flagged "new" for 10 minutes), and the instances (or summaries) it fires on. Cards grow to list more instances when there are few, and the last slot counts the names that don't fit. A name whose alerts are all silenced is dimmed.
+
+The **hud-alerta** layout draws the same board like the Alerta console instead: one chip per severity in the header, then a table with one row per alert (severity badge, status, age, resource, event, text), the whole row tinted with its severity in Alerta's hues (critical red, warning blue, info green); critical rows pulse, and the last row counts the alerts that don't fit. Silenced alerts are left out of the table and the chips; the header says how many are hidden. Switch between the two like any layout (`constellation-layout hud-alerta`, or the Layout line of `constellation-menu`); the lock screen follows.
 
 ![The hud layout with a Promview board: 3 critical, 30 warning and 3 info alerts, one card per alert name with its count, age and instances, and four Claude Code sessions on the right edge](docs/promview.gif)
 
@@ -143,7 +145,7 @@ match = team=platform  # optional label matchers, ANDed; repeat the line for mor
 match = severity!=info
 ```
 
-`PROMVIEW_URL` in Awesome's environment overrides `url`. Without a url, nothing is polled. Awesome runs `curl` in the background every `interval` seconds, and only while the hud is the layout and the layer is shown, so a slow or unreachable server never holds up a frame. If a poll fails, the last alerts stay on screen, dimmed, under "unreachable". Display only: acknowledging and silencing stay in the Promview console.
+`PROMVIEW_URL` in Awesome's environment overrides `url`. Without a url, nothing is polled. Awesome runs `curl` in the background every `interval` seconds, and only while a hud layout is shown and the layer is on, so a slow or unreachable server never holds up a frame. If a poll fails, the last alerts stay on screen, dimmed, under "unreachable". Display only: acknowledging and silencing stay in the Promview console.
 
 A server in open mode (anonymous read access) needs nothing more. One that requires an OIDC sign-in needs a session:
 
@@ -167,7 +169,7 @@ The `match` and `limit` lines apply the same way. While the desktop is pushing c
 
 ### Grafana graphs in the HUD
 
-The hud layout can also show small graphs of queries run through [Grafana](https://grafana.com/): with the Promview board they sit in its header, right of the alert counts, above the alert cards; without Promview they fill the board, larger, with their min and max. Each card shows the query's latest value and a sparkline of the window (the first series filled, up to three more as thin lines), and its colour follows the thresholds: yellow past `warn`, red (pulsing bar) past `crit`. A `crit` below `warn` means lower is worse (free space, replicas up).
+The hud layouts can also show small graphs of queries run through [Grafana](https://grafana.com/): with the Promview board they sit in its header, right of the alert counts, above the alert cards; without Promview they fill the board, larger, with their min and max. Each card shows the query's latest value and a sparkline of the window (the first series filled, up to three more as thin lines), and its colour follows the thresholds: yellow past `warn`, red (pulsing bar) past `crit`. A `crit` below `warn` means lower is worse (free space, replicas up).
 
 One section per graph in `~/.config/claude-constellation/grafana.conf`:
 
@@ -193,7 +195,7 @@ warn = 20
 crit = 10
 ```
 
-`GRAFANA_URL` in Awesome's environment overrides `url`. All graphs go in one `POST /api/ds/query` request, run with `curl` in the background every `interval` seconds, only while the hud is the layout and the layer is shown. If a poll fails, the last graphs stay on screen, dimmed, under "unreachable"; a query that fails shows its error on its own card. On `expr` lines, `#` is part of the query, not a comment.
+`GRAFANA_URL` in Awesome's environment overrides `url`. All graphs go in one `POST /api/ds/query` request, run with `curl` in the background every `interval` seconds, only while a hud layout is shown and the layer is on. If a poll fails, the last graphs stay on screen, dimmed, under "unreachable"; a query that fails shows its error on its own card. On `expr` lines, `#` is part of the query, not a comment.
 
 A Grafana with anonymous access needs nothing more. Otherwise, create a service account with the Viewer role and a token for it, then:
 
