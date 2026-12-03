@@ -688,12 +688,17 @@ end
 -- else the still part depends on, the layout's name at least; nil draws it straight onto the
 -- frame (e.g. while tiles ease), as does a context that isn't cairo's (the specs' recorder).
 -- One layer, for the layout on screen; R.draw drops it when the layout doesn't use it.
+-- `own_key`: the key alone says when to redraw, the sessions being read again doesn't (a layout
+-- whose still part is costly and mostly unrelated to the sessions, like the Obsidian brain).
 local layer = {}
-function K.layer(cr, w, h, f, key, draw)
+local layer_draws = 0 -- times a still part was drawn whole, for the specs
+function R.layer_draws() return layer_draws end
+function K.layer(cr, w, h, f, key, draw, own_key)
   local ok, target = pcall(function() return cr:get_target() end)
   if key == nil or not ok or not target then return draw(cr) end
   layer.used = true
-  local id = table.concat({ backend, w, h, f.gen, tostring(f.static), tostring(f.private), key }, "|")
+  local id = table.concat({ backend, w, h, own_key and "" or f.gen, tostring(f.static), tostring(f.private),
+    key }, "|")
   if layer.id ~= id or layer.C ~= C then
     local bw, bh = math.ceil(w), math.ceil(h)
     if not (layer.surf and layer.backend == backend and layer.w == bw and layer.h == bh) then
@@ -725,6 +730,7 @@ function K.layer(cr, w, h, f, key, draw)
     end
     layer.surf:flush()
     layer.id, layer.C = id, C
+    layer_draws = layer_draws + 1
   end
   cr:save()
   cr:set_operator(cairo.Operator.SOURCE)

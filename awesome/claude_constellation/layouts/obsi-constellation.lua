@@ -12,7 +12,8 @@ local LIT_MIN = 0.3
 local HUB_LABELS = 8 -- best-linked notes labelled even when nobody touched them
 local NEIGHBOR_LABELS = 15 -- neighbours of touched notes labelled while there are at most this many
 local LABEL_LEN = 30
-local BUDGET = 0.004 -- CPU seconds of simulation per frame (more while static: it won't move)
+local BUDGET = 0.012 -- CPU seconds of simulation per frame (more while static: it won't move)
+local STILL_PX = 0.15 -- mean on-screen motion per step under which the brain counts as settled
 
 -- Force simulation, in graph units (about a link's length).
 local REPEL, CUT, SPRING, LEN, GRAV, DAMP, COOL, MIN_HEAT = 1.0, 4, 0.08, 1.6, 0.02, 0.55, 0.985, 0.02
@@ -44,12 +45,16 @@ local shown = {} -- { g, x, y, adj }
 local view = {} -- { s, ox, oy }: screen = graph * s + offset, eased
 local vaults = { at = -math.huge }
 local lit_cache = { gen = -1 }
+local hub_cache = {} -- { g, hub }: the best-linked notes, per graph
 local touched_cache = { gen = -1 }
 
 -- Folders on a ring, each note on a spiral in its folder's disc; notes already placed by the
 -- previous scan keep their place, and the graph warms up again to make room for the new ones.
 local function reset_sim(g)
-  local old = sim.vault == g.vault and sim.by_rel or {}
+  local old = {}
+  if sim.vault == g.vault then
+    for i, n in ipairs(sim.notes) do old[n.rel] = { sim.x[i], sim.y[i] } end
+  end
   local folders, fidx = {}, {}
   for _, n in ipairs(g.notes) do
     if not fidx[n.folder] then fidx[n.folder] = true; folders[#folders + 1] = n.folder end
@@ -57,7 +62,7 @@ local function reset_sim(g)
   table.sort(folders)
   for k, name in ipairs(folders) do fidx[name] = k end
   local ring = #folders > 1 and math.sqrt(#g.notes) * 0.9 or 0
-  local count, x, y, vx, vy, adj, by_rel, kept = {}, {}, {}, {}, {}, {}, {}, 0
+  local count, x, y, vx, vy, adj, kept = {}, {}, {}, {}, {}, {}, 0
   for i, n in ipairs(g.notes) do
     local p = old[n.rel]
     if p then
@@ -75,43 +80,54 @@ local function reset_sim(g)
   for _, e in ipairs(g.edges) do
     table.insert(adj[e[1]], e[2]); table.insert(adj[e[2]], e[1])
   end
-  sim = { vault = g.vault, version = g.version, x = x, y = y, vx = vx, vy = vy, adj = adj,
-    by_rel = by_rel, heat = kept > 0 and kept == #g.notes and 0.3 or 1 }
-  for i, n in ipairs(g.notes) do by_rel[n.rel] = { x[i], y[i] } end
+  sim = { vault = g.vault, version = g.version, notes = g.notes, x = x, y = y, vx = vx, vy = vy,
+    adj = adj, heat = kept > 0 and kept == #g.notes and 0.3 or 1, motion = math.huge,
+    fx = {}, fy = {}, cxs = {}, cys = {}, nxt = {} } -- step()'s scratch arrays
 end
 
 -- One step: repulsion between nearby notes (a grid keeps it linear), springs along links and
--- a pull towards the centre that keeps orphans around the brain.
+-- a pull towards the centre that keeps orphans around the brain. Runs on the window manager's
+-- thread, many times a second while the brain settles: no table is made per step (the grid is
+-- a linked list per cell, in arrays kept across steps) and each pair is computed once.
+local floor, sqrt = math.floor, math.sqrt
 local function step(g)
   local x, y, vx, vy, n = sim.x, sim.y, sim.vx, sim.vy, #g.notes
-  local fx, fy, grid, cell = {}, {}, {}, {}
+  local fx, fy, cxs, cys, nxt = sim.fx, sim.fy, sim.cxs, sim.cys, sim.nxt
+  local head = {}
   for i = 1, n do
-    fx[i], fy[i] = -GRAV * x[i], -GRAV * y[i]
-    local cx, cy = math.floor(x[i] / CUT), math.floor(y[i] / CUT)
+    local xi, yi = x[i], y[i]
+    fx[i], fy[i] = -GRAV * xi, -GRAV * yi
+    local cx, cy = floor(xi / CUT), floor(yi / CUT)
+    cxs[i], cys[i] = cx, cy
     local key = cx * 65536 + cy
-    cell[i] = { cx, cy }
-    local bucket = grid[key]
-    if not bucket then bucket = {}; grid[key] = bucket end
-    bucket[#bucket + 1] = i
+    nxt[i] = head[key] or 0
+    head[key] = i
   end
   local cut2 = CUT * CUT
   for i = 1, n do
-    local cx, cy, xi, yi = cell[i][1], cell[i][2], x[i], y[i]
+    local cx, cy, xi, yi = cxs[i], cys[i], x[i], y[i]
+    local fxi, fyi = fx[i], fy[i]
     for dx = -1, 1 do
+      local base = (cx + dx) * 65536 + cy
       for dy = -1, 1 do
-        for _, j in ipairs(grid[(cx + dx) * 65536 + cy + dy] or {}) do
-          if j ~= i then
+        local j = head[base + dy] or 0
+        while j ~= 0 do
+          if j > i then -- the pair once, both ends pushed apart
             local ex, ey = xi - x[j], yi - y[j]
             local d2 = ex * ex + ey * ey
             if d2 < cut2 then
               if d2 < 1e-4 then ex, ey, d2 = (i - j) * 0.01, 0.01, 1e-4 end
-              local k = REPEL / (d2 * math.sqrt(d2))
-              fx[i], fy[i] = fx[i] + ex * k, fy[i] + ey * k
+              local k = REPEL / (d2 * sqrt(d2))
+              local kx, ky = ex * k, ey * k
+              fxi, fyi = fxi + kx, fyi + ky
+              fx[j], fy[j] = fx[j] - kx, fy[j] - ky
             end
           end
+          j = nxt[j]
         end
       end
     end
+    fx[i], fy[i] = fxi, fyi
   end
   for _, e in ipairs(g.edges) do
     local a, b = e[1], e[2]
@@ -120,21 +136,27 @@ local function step(g)
     local k = SPRING * (d - LEN) / d
     fx[a], fy[a], fx[b], fy[b] = fx[a] + ex * k, fy[a] + ey * k, fx[b] - ex * k, fy[b] - ey * k
   end
-  local heat = sim.heat
+  local heat, moved = sim.heat, 0
   for i = 1, n do
     local nx, ny = (vx[i] + fx[i] * heat) * DAMP, (vy[i] + fy[i] * heat) * DAMP
-    local v = math.sqrt(nx * nx + ny * ny)
-    if v > 0.5 then nx, ny = nx * 0.5 / v, ny * 0.5 / v end
+    local v = sqrt(nx * nx + ny * ny)
+    if v > 0.5 then nx, ny, v = nx * 0.5 / v, ny * 0.5 / v, 0.5 end
     vx[i], vy[i], x[i], y[i] = nx, ny, x[i] + nx, y[i] + ny
+    moved = moved + v
   end
   sim.heat = heat * COOL
+  sim.motion = n > 0 and moved / n or 0
 end
 
-local function settle(g, static)
+-- Settled once cool, or once the notes move less than STILL_PX on screen per step on average:
+-- the last hundred steps of cooling are invisible, and each one would redraw the whole brain.
+local function settle(g, static, scale)
   if sim.heat < MIN_HEAT then return true end
   local stop = os.clock() + (static and 0.25 or BUDGET)
-  repeat step(g) until sim.heat < MIN_HEAT or os.clock() > stop
-  for i, n in ipairs(g.notes) do sim.by_rel[n.rel] = { sim.x[i], sim.y[i] } end
+  repeat
+    step(g)
+    if sim.motion * scale < STILL_PX then sim.heat = 0 end
+  until sim.heat < MIN_HEAT or os.clock() > stop
   return sim.heat < MIN_HEAT
 end
 
@@ -195,16 +217,24 @@ local function lit_notes(g, adj, entries, gen)
       if not notes[j] and not near[j] then near[j] = true; n_near = n_near + 1 end
     end
   end
-  local hubs = {}
-  for k, n in ipairs(g.notes) do hubs[k] = n end
-  table.sort(hubs, function(a, b)
-    if a.degree ~= b.degree then return a.degree > b.degree end
-    return a.rel < b.rel
-  end)
-  local hub = {}
-  for k = 1, math.min(HUB_LABELS, #hubs) do if hubs[k].degree > 0 then hub[hubs[k].i] = true end end
+  if hub_cache.g ~= g then
+    local hubs = {}
+    for k, n in ipairs(g.notes) do hubs[k] = n end
+    table.sort(hubs, function(a, b)
+      if a.degree ~= b.degree then return a.degree > b.degree end
+      return a.rel < b.rel
+    end)
+    local hub = {}
+    for k = 1, math.min(HUB_LABELS, #hubs) do if hubs[k].degree > 0 then hub[hubs[k].i] = true end end
+    hub_cache = { g = g, hub = hub }
+  end
+  -- What the still brain shows of them: which notes are lit, and whether read or edited.
+  local sig = {}
+  for i, l in pairs(notes) do sig[#sig + 1] = l.edit and -i or i end
+  table.sort(sig)
   lit_cache = { gen = gen, version = g.version, vault = g.vault, notes = notes, trails = trails,
-    latest = latest, count = count, near = near, n_near = n_near, hub = hub }
+    latest = latest, count = count, near = near, n_near = n_near, hub = hub_cache.hub,
+    sig = table.concat(sig, ",") }
   return lit_cache
 end
 
@@ -332,7 +362,7 @@ return function(K, cr, w, h, f)
     reset_sim(live)
     sim.quiet = quiet
   end
-  local settled = settle(live, f.static)
+  local settled = settle(live, f.static, view.vault == live.vault and view.s or 25)
   local snap = false
   if not sim.quiet or settled then
     snap = sim.quiet
@@ -348,7 +378,11 @@ return function(K, cr, w, h, f)
   local function py(i) return Y[i] * s_ + oy end
   local lit = lit_notes(g, shown.adj, touched[vault], f.gen)
 
-  K.layer(cr, w, h, f, still and ("obsi|" .. g.vault .. "|" .. g.version .. "|" .. lit.count) or nil,
+  -- Redrawn only when the brain or its lit notes change, or the view moves (a workarea change
+  -- snaps it): not every time the sessions are read, a redrawn brain costs tens of ms.
+  local key = still and ("obsi|%s|%d|%.2f|%d|%d|%s"):format(g.vault, g.version, s_, math.floor(ox + 0.5),
+    math.floor(oy + 0.5), lit.sig) or nil
+  K.layer(cr, w, h, f, key,
     function(lc)
       draw_brain(K, lc, g, lit, f, px, py)
       -- Header: the vault and what the sessions touched in it.
@@ -361,7 +395,7 @@ return function(K, cr, w, h, f)
       K.text(lc, "read", hx + 14, hy + 46, 11, C.dim, 0.8)
       K.set(lc, C.kind.web, 0.9); lc:arc(hx + 64, hy + 42, 4, 0, 2 * math.pi); lc:fill()
       K.text(lc, "edited", hx + 74, hy + 46, 11, C.dim, 0.8)
-    end)
+    end, true)
 
   -- Session trails: the notes in the order the session went through them, newest brightest.
   local gx, gy = box.x + box.w / 2, box.y + box.h / 2

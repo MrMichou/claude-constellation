@@ -168,6 +168,28 @@ describe("obsi-constellation layout", function()
     assert.is_nil(rec.text_matching("brain"))
   end)
 
+  it("redraws the brain when its lit notes change, not every time the sessions are read", function()
+    local cairo = require("lgi").cairo
+    local surf = cairo.ImageSurface.create(cairo.Format.RGB24, 640, 360)
+    local cr = cairo.Context(surf)
+    local function frame()
+      R.draw(cr, 640, 360, { layout = "obsi-constellation", static = true })
+      assert.are.equal("SUCCESS", cr.status)
+      return R.layer_draws()
+    end
+    local first = frame()
+    assert.is_true(first > 0)
+    assert.are.equal(first, frame())
+    R.read_sessions() -- nothing changed
+    assert.are.equal(first, frame())
+    -- Alpha now edited too: still two lit notes, but drawn in another colour.
+    H.session(data, "a", { project = "research", state = "tool", tool = "Edit", kind = "file",
+      target = "Alpha.md", notes = { [vault .. "/Alpha.md"] = { r = now - 60, w = now },
+        [vault .. "/Beta.md"] = { r = now - 1, w = now } } })
+    R.read_sessions()
+    assert.is_true(frame() > first)
+  end)
+
   it("says how to point it at a vault when there is none", function()
     H.write(R.obsidian.CONF, "")
     R = H.renderer()
