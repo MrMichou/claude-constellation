@@ -30,6 +30,42 @@ describe("render.lua", function()
     return rec
   end
 
+  describe("emote", function()
+    local t = os.time({ year = 2026, month = 6, day = 15, hour = 12 })
+
+    it("reads, codes or types depending on the running tool", function()
+      assert.are.equal("clawd/reading", (R.emote({ state = "tool", tool = "Grep" }, t)))
+      assert.are.equal("clawd/coding", (R.emote({ state = "tool", tool = "Edit" }, t)))
+      assert.are.equal("clawd/typing", (R.emote({ state = "tool", tool = "Bash" }, t)))
+      assert.are.equal("clawd/typing", (R.emote({ state = "tool" }, t)))
+    end)
+
+    it("parties after a turn, then takes up a looping hobby", function()
+      assert.are.equal("clawd/birthday", (R.emote({ state = "done", since = t - 5 }, t)))
+      local name, loops = R.emote({ state = "done", sid = "abc", since = t - 120 }, t)
+      assert.matches("^clawd/[a-z]+$", name)
+      assert.are_not.equal("clawd/birthday", name)
+      assert.is_true(loops)
+    end)
+
+    it("gives each session a stable hobby", function()
+      local s = { state = "done", sid = "abc", since = t - 120 }
+      assert.are.equal((R.emote(s, t)), (R.emote(s, t + 30)))
+    end)
+
+    it("swaps the birthday for Christmas, Halloween and Valentine's around those days", function()
+      local function on(month, day)
+        return R.party_emote(os.time({ year = 2026, month = month, day = day, hour = 12 }))
+      end
+      assert.are.equal("clawd/christmas", on(12, 20))
+      assert.are.equal("clawd/halloween", on(10, 31))
+      assert.are.equal("clawd/valentine", on(2, 14))
+      assert.are.equal("clawd/birthday", on(2, 15))
+      assert.are.equal("clawd/birthday", on(12, 30))
+      assert.are.equal("clawd/birthday", R.party_emote(t))
+    end)
+  end)
+
   describe("read_sessions", function()
     it("returns false with no sessions", function()
       assert.is_false(R.read_sessions())
@@ -802,7 +838,8 @@ describe("sprite assets", function()
   f:close()
 
   for _, name in ipairs({ "clawd/thinking", "clawd/typing", "clawd/listening", "clawd/birthday",
-    "clawd/sleeping", "crab" }) do
+    "clawd/sleeping", "clawd/reading", "clawd/coding", "clawd/coffee", "clawd/guitar", "clawd/watering",
+    "clawd/eating", "clawd/photo", "clawd/christmas", "clawd/halloween", "clawd/valentine", "crab" }) do
     it(name .. " is listed and its strip splits into equal cells", function()
       local n = manifest[name]
       assert.is_number(n)

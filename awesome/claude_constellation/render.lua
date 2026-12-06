@@ -44,6 +44,25 @@ local CLAWD = {
   done = "clawd/birthday",
   sleeping = "clawd/sleeping",
   rest = "crab",
+  reading = "clawd/reading",
+  coding = "clawd/coding",
+}
+-- While a tool runs, the crab reads (Read, searches, web) or codes (edits); every other tool
+-- types. The node's colour already shows the tool's kind, so this leaks nothing in private mode.
+local TOOL_EMOTE = {
+  Read = "reading", Grep = "reading", Glob = "reading", WebFetch = "reading", WebSearch = "reading",
+  Edit = "coding", MultiEdit = "coding", Write = "coding", NotebookEdit = "coding",
+}
+-- After its party, a session at rest takes up a hobby (one per session, a new one every
+-- HOBBY_TURN seconds) instead of standing still.
+local HOBBIES = { "clawd/coffee", "clawd/guitar", "clawd/watering", "clawd/eating", "clawd/photo" }
+local HOBBY_TURN = 600
+-- Seasonal parties (Christmas, Halloween, Valentine's Day) replace the birthday one:
+-- { month, first day, last day, emote }.
+local SEASONS = {
+  { 12, 1, 26, "clawd/christmas" },
+  { 10, 24, 31, "clawd/halloween" },
+  { 2, 14, 14, "clawd/valentine" },
 }
 
 local R = { FPS_ACTIVE = 12, FPS_IDLE = 8, FPS_ECO = 1 }
@@ -551,14 +570,35 @@ end
 
 function K.kind_color(kind) return C.kind[kind] or C.kind.other end
 
+-- The party emote at time t: a seasonal one around its holiday, the birthday otherwise.
+function R.party_emote(t)
+  local d = os.date("*t", math.floor(t))
+  for _, s in ipairs(SEASONS) do
+    if d.month == s[1] and d.day >= s[2] and d.day <= s[3] then return s[4] end
+  end
+  return CLAWD.done
+end
+
+-- A session's hobby at time t: picked from its id, so each session keeps its own.
+local function hobby(s, t)
+  local h = 0
+  for c in tostring(s.sid or s.id or ""):gmatch(".") do h = (h * 31 + c:byte()) % 65521 end
+  return HOBBIES[(h + math.floor(t / HOBBY_TURN)) % #HOBBIES + 1]
+end
+
 -- Emote for a session's state, plus whether it loops (the resting crab is a still pose).
-local function emote(s, t)
+function R.emote(s, t)
+  if s.state == "tool" then return CLAWD[TOOL_EMOTE[s.tool or ""] or "tool"], true end
   if is_active(s) or s.state == "waiting" then return CLAWD[s.state], true end
   if s.stale then return CLAWD.sleeping, true end
   -- `since`: subagent events refresh ts, which must not replay the party.
-  if s.state == "done" and t - (tonumber(s.since or s.ts) or 0) < DONE_PARTY then return CLAWD.done, true end
+  if s.state == "done" then
+    if t - (tonumber(s.since or s.ts) or 0) < DONE_PARTY then return R.party_emote(t), true end
+    return hobby(s, t), true
+  end
   return CLAWD.rest, false
 end
+local emote = R.emote
 
 -- tilt rotates the sprite around its centre (rad, clockwise).
 local function draw_sprite(cr, cells, idx, x, y, a, size, tilt)
