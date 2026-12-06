@@ -53,12 +53,14 @@ describe("render.lua", function()
       assert.are.equal((R.emote(s, t)), (R.emote(s, t + 30)))
     end)
 
-    it("swaps the birthday for Christmas and Halloween around those days", function()
+    it("swaps the birthday for Christmas, Halloween and Valentine's around those days", function()
       local function on(month, day)
         return R.party_emote(os.time({ year = 2026, month = month, day = day, hour = 12 }))
       end
       assert.are.equal("clawd/christmas", on(12, 20))
       assert.are.equal("clawd/halloween", on(10, 31))
+      assert.are.equal("clawd/valentine", on(2, 14))
+      assert.are.equal("clawd/birthday", on(2, 15))
       assert.are.equal("clawd/birthday", on(12, 30))
       assert.are.equal("clawd/birthday", R.party_emote(t))
     end)
@@ -837,7 +839,7 @@ describe("sprite assets", function()
 
   for _, name in ipairs({ "clawd/thinking", "clawd/typing", "clawd/listening", "clawd/birthday",
     "clawd/sleeping", "clawd/reading", "clawd/coding", "clawd/coffee", "clawd/guitar", "clawd/watering",
-    "clawd/christmas", "clawd/halloween", "crab" }) do
+    "clawd/eating", "clawd/photo", "clawd/christmas", "clawd/halloween", "clawd/valentine", "crab" }) do
     it(name .. " is listed and its strip splits into equal cells", function()
       local n = manifest[name]
       assert.is_number(n)

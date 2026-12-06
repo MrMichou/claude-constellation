@@ -55,12 +55,14 @@ local TOOL_EMOTE = {
 }
 -- After its party, a session at rest takes up a hobby (one per session, a new one every
 -- HOBBY_TURN seconds) instead of standing still.
-local HOBBIES = { "clawd/coffee", "clawd/guitar", "clawd/watering" }
+local HOBBIES = { "clawd/coffee", "clawd/guitar", "clawd/watering", "clawd/eating", "clawd/photo" }
 local HOBBY_TURN = 600
--- Seasonal parties replace the birthday one: { month, first day, last day, emote }.
+-- Seasonal parties (Christmas, Halloween, Valentine's Day) replace the birthday one:
+-- { month, first day, last day, emote }.
 local SEASONS = {
   { 12, 1, 26, "clawd/christmas" },
   { 10, 24, 31, "clawd/halloween" },
+  { 2, 14, 14, "clawd/valentine" },
 }
 
 local R = { FPS_ACTIVE = 12, FPS_IDLE = 8, FPS_ECO = 1 }
