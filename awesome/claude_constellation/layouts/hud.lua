@@ -161,7 +161,9 @@ local function alerta_board(K, cr, x0, y0, x1, y1, f, split)
       K.text(cr, fit(K, cr, status, 10, width), x0, ly, 10, scol, 1)
       ly = ly + 18
     end
-    if hidden > 0 then K.text(cr, fit(K, cr, hidden .. " silenced hidden", 11, width), x0, ly, 11, C.dim, 1) end
+    if hidden > 0 then
+      K.text(cr, fit(K, cr, hidden .. " silenced hidden", 11, width), x0, ly, 11, C.dim, 1)
+    end
   elseif hidden > 0 then
     local msg = hidden .. " silenced hidden"
     K.text(cr, msg, x + 10, y0 + 42, 11, C.dim, 1)
