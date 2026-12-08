@@ -11,6 +11,7 @@ All notable changes to claude-constellation are documented here. This project fo
 - **hud-alerta layout**: the HUD with the Promview board drawn like the Alerta console: severity chips, then one row per alert tinted with its severity (badge, status, age, resource, event, text). It sits next to the cards board, and both work on the lock screen.
 
 ### Changed
+- hud-alerta with Grafana graphs: the poll state (e.g. "sign in needed") and the silenced count now sit on their own lines under the severity chips instead of beside them, so the graphs start right after the chips and get more room.
 - The `hud` layout is now called `hud-promview`. `hud` is still accepted everywhere (a saved choice, `constellation-layout hud`) and means hud-promview.
 
 ## [0.5.1] - 2026-11-10
