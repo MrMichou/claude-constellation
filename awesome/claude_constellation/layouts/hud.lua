@@ -150,14 +150,22 @@ local function alerta_board(K, cr, x0, y0, x1, y1, f, split)
     right = x + 10 + K.text_width(cr, note, 14)
     x = right + 10
   end
-  if hidden > 0 then
+  if split then
+    -- Grafana takes the header right of the chips: the poll state and the silenced count go on
+    -- their own lines under the chips, so the graphs start right after them.
+    local width, ly = math.max(120, right - x0), y0 + 70
+    if status then
+      -- The poll state may run a little past the chips (it says what to do); the graphs follow.
+      local sw = math.min(K.text_width(cr, status, 10), 360)
+      if sw > width then width = sw; right = x0 + sw end
+      K.text(cr, fit(K, cr, status, 10, width), x0, ly, 10, scol, 1)
+      ly = ly + 18
+    end
+    if hidden > 0 then K.text(cr, fit(K, cr, hidden .. " silenced hidden", 11, width), x0, ly, 11, C.dim, 1) end
+  elseif hidden > 0 then
     local msg = hidden .. " silenced hidden"
     K.text(cr, msg, x + 10, y0 + 42, 11, C.dim, 1)
     right = x + 10 + K.text_width(cr, msg, 11)
-  end
-  if status and split then
-    K.bold(cr, true); local sx = x0 + K.text_width(cr, "PROMVIEW", 12) + 12; K.bold(cr, false)
-    K.text(cr, fit(K, cr, status, 10, math.max(40, right - sx)), sx, y0 + 14, 10, scol, 1)
   end
 
   local top = y0 + (split and 110 or 66)
