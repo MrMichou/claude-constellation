@@ -7,6 +7,7 @@ All notable changes to claude-constellation are documented here. This project fo
 ## [Unreleased]
 
 ### Added
+- **opencode sessions**. opencode 2.x sessions show up next to Claude Code ones, named "<project> · opencode", with their tool calls, permissions, links and subagents (child sessions), drawn as their own mascot: a terminal-window bot with the same emotes as Clawd (sprites drawn by `scripts/opencode-sprites.py`). `install.js` writes a small plugin into `~/.config/opencode/plugins/` that loads `hooks/opencode.mjs`; it translates opencode's events and tool hooks into `track.js` events.
 - **More Clawd emotes** (same strips as claude-status-bar): during a tool call the crab *reads* for `Read`, searches and the web and *codes* for edits; the party after a turn is a Christmas one from Dec 1 to 26 and a Halloween one from Oct 24 to 31 and a Valentine's one on Feb 14; after it, instead of standing still, a session's crab takes up a hobby (coffee, guitar, watering, eating or photo), its own, changing every 10 minutes.
 - **hud-alerta layout**: the HUD with the Promview board drawn like the Alerta console: severity chips, then one row per alert tinted with its severity (badge, status, age, resource, event, text). It sits next to the cards board, and both work on the lock screen.
 

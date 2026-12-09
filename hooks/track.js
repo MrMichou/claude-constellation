@@ -352,6 +352,8 @@ function update(event, p, sid, file) {
     // Tool calls as { k: kind, s: start, e: end, id }; `e` is missing while the call runs, and
     // a running call also keeps its { t: tool, g: target } to be shown again (see "post").
     timeline: prev.timeline || [],
+    // The agent the session runs in, when not Claude Code ("opencode", from hooks/opencode.mjs).
+    app: p.app ? clip(p.app, 20) : prev.app,
     ts: now,
   };
   // A subagent's events update its mini node, never the session's own state; the files it
