@@ -38,7 +38,10 @@ jobs:
         run: |
           name="claude-constellation-${GITHUB_REF_NAME#v}"
           git archive --format=tar.gz --prefix="$name/" -o "$name.tar.gz" "$GITHUB_REF_NAME"
+          # bootstrap.sh checks the tarball against this before unpacking it.
+          sha256sum "$name.tar.gz" > SHA256SUMS
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag claude-constellation-*.tar.gz
+        # bootstrap.sh too, so releases/latest/download/bootstrap.sh is a stable install URL.
+        run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md --verify-tag claude-constellation-*.tar.gz SHA256SUMS bootstrap.sh
