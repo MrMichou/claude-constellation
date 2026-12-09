@@ -232,6 +232,20 @@ The lock screen shows the same graphs, through `~/.cache/claude-constellation/gr
 
 ## Installation
 
+### From a release (no clone)
+
+`bootstrap.sh` downloads the latest release tarball, checks it against the release's `SHA256SUMS`, unpacks it into `~/.local/share/claude-constellation-X.Y.Z` and runs its installer: `install-arch.sh` on Arch Linux (packages through `sudo`, the `rc.lua` line), else `node install.js`. Read it before piping it to a shell:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/MrMichou/claude-constellation/main/bootstrap.sh | sh
+curl -fsSL .../bootstrap.sh | sh -s -- --lock-only        # only the lock screen
+curl -fsSL .../bootstrap.sh | sh -s -- --version 0.5.1    # a given release
+```
+
+Keep the unpacked folder: the hooks, the Awesome module and the commands link into it. To upgrade, run the same command again: it uninstalls the install in use first (a git clone, or the previous release) with that install's own `install.js`, installs the new release, then deletes older release folders under `~/.local/share` (never a clone). Your `rc.lua` line and settings (`~/.config/claude-constellation`, `~/.cache/claude-constellation`) stay. `--uninstall` removes the hooks, links and commands and deletes the release folder. It also takes `install-arch.sh`'s `--no-deps`, `--no-rc` and `--restart`. Releases from 0.5.2 on also carry `bootstrap.sh` itself, at `https://github.com/MrMichou/claude-constellation/releases/latest/download/bootstrap.sh`; 0.5.1 and earlier have no `SHA256SUMS`, and the script says it installs those unchecked.
+
+To work on the code instead, clone the repo and use one of the ways below.
+
 ### On Arch Linux
 
 Two scripts install the packages with `pacman` (through `sudo`), then run `install.js` for you:
