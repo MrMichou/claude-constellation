@@ -15,6 +15,7 @@ O.CONF = XDG .. "/claude-constellation/obsidian.conf" -- `vault = <path>`, repea
 O.OBSIDIAN_JSON = XDG .. "/obsidian/obsidian.json" -- Obsidian's own list of vaults
 O.RESCAN = 30 -- seconds between two scans of a vault's files
 O.MAX_NOTES = 3000 -- notes read per vault; a bigger vault shows its first ones
+O.SLICE_FILES = 200 -- files read per sliced call at most (os.clock misses the waits on the disk)
 
 local function trim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 local function strip_slash(p) return (p:gsub("/+$", "")) end
@@ -23,6 +24,7 @@ local function expand(p) return (p:gsub("^~", HOME)) end
 -- Vault roots, without trailing slash: the `vault` lines of obsidian.conf if there are any,
 -- else every vault Obsidian knows, the open one first, then the most recently opened.
 function O.vaults()
+  O.roots = {} -- vaults created or removed since show up at the next rescan
   local out = {}
   local f = io.open(O.CONF, "r")
   if f then
@@ -56,19 +58,57 @@ function O.locate(vaults, p)
   end
 end
 
+-- Root of the vault holding absolute path p, found by its `.obsidian` folder in p's parents:
+-- a vault Claude reads that neither obsidian.conf nor Obsidian lists. nil outside any vault.
+O.roots = {} -- folder -> its vault root, or false
+function O.discover(p)
+  local d = p:match("^(.*)/[^/]*$")
+  local walked = {}
+  local root
+  while d and d ~= "" do
+    local known = O.roots[d]
+    if known ~= nil then root = known; break end
+    walked[#walked + 1] = d
+    local fh = io.open(d .. "/.obsidian/.", "r") -- opens only if .obsidian is a folder
+    if fh then fh:close(); root = d; break end
+    d = d:match("^(.*)/[^/]*$")
+  end
+  for _, w in ipairs(walked) do O.roots[w] = root or false end
+  return root or nil
+end
+
 -- Link targets in a note's text: [[target]], [[target|alias]], [[target#heading]], ![[embed]],
 -- and markdown links to a .md file. Targets as written, without .md.
+-- A plain find jumps from one "[[" or "](" to the next, the pattern is tried only there: tried
+-- at every character, as gmatch does, it made reading a big vault take a second.
 function O.parse_links(text)
   local out = {}
-  -- Lua 5.5 makes loop variables read-only, hence the locals.
-  for raw in text:gmatch("%[%[([^%]|#\n]+)") do
-    local target = trim(raw)
-    if target ~= "" then out[#out + 1] = (target:gsub("%.md$", "")) end
+  local pos = 1
+  while true do
+    local at = text:find("[[", pos, true)
+    if not at then break end
+    local _, e, raw = text:find("^%[%[([^%]|#\n]+)", at)
+    if raw then
+      local target = trim(raw)
+      if target ~= "" then out[#out + 1] = (target:gsub("%.md$", "")) end
+      pos = e + 1
+    else
+      pos = at + 1
+    end
   end
-  for raw in text:gmatch("%]%(([^)%s]+%.md)%)") do
-    if not raw:match("^%a+://") then
-      local target = raw:gsub("%%20", " "):gsub("^%./", "")
-      out[#out + 1] = (target:gsub("%.md$", ""))
+  pos = 1
+  while true do
+    local at = text:find("](", pos, true)
+    if not at then break end
+    local _, e, raw = text:find("^%]%(([^)%s]+%.md)%)", at)
+    if raw then
+      if not raw:match("^%a+://") then
+        local target = raw:gsub("%%20", " "):gsub("^%./", "")
+        out[#out + 1] = (target:gsub("%.md$", ""))
+      end
+      pos = e + 1
+    else
+      pos = at + 1
     end
   end
   return out
@@ -96,42 +136,59 @@ local function list_files(vault)
 end
 
 -- Obsidian's link resolution: a target with a folder matches the note at that path (or ending
--- with it), a bare name the note with that name, the one nearest the root if several.
+-- with it), a bare name the note with that name, the one nearest the root if several. Every
+-- folder-bearing tail of every path is indexed up front, so a link is one lookup.
 local function resolver(notes)
-  local by_name, by_path = {}, {}
+  local by_name, by_path, by_tail = {}, {}, {}
   for _, n in ipairs(notes) do
     local lower = n.rel:lower():gsub("%.md$", "")
     by_path[lower] = n
     local name = n.name:lower()
     local cur = by_name[name]
     if not cur or #n.rel < #cur.rel then by_name[name] = n end
+    local from = lower:find("/", 1, true)
+    while from do
+      local tail = lower:sub(from + 1)
+      if not tail:find("/", 1, true) then break end -- bare names go through by_name
+      cur = by_tail[tail]
+      if not cur or #n.rel < #cur.rel then by_tail[tail] = n end
+      from = lower:find("/", from + 1, true)
+    end
   end
   return function(target)
     local t = target:lower():gsub("^/", "")
-    if t:find("/", 1, true) then
-      if by_path[t] then return by_path[t] end
-      for p, n in pairs(by_path) do
-        if p:sub(-#t - 1) == "/" .. t then return n end
-      end
-      return nil
-    end
+    if t:find("/", 1, true) then return by_path[t] or by_tail[t] end
     return by_name[t]
   end
 end
 
+local pending = {} -- per vault, a scan read over several calls: { list, k, old, files, notes, changed }
+
 -- The vault's graph, rescanned every O.RESCAN seconds (files read again only when changed):
 -- { notes = {...}, edges = { {a, b}... }, by_rel = { rel = note }, version } where a note is
 -- { rel, name, folder, degree, i }. `version` changes whenever notes or edges do.
-function O.graph(vault, t)
+-- With `slice` (CPU seconds), a call reads at most that long and O.SLICE_FILES files, then
+-- returns the previous graph (nil the first time) until the scan is through: reading a big
+-- vault in one go stalls the window manager for a frame of a tenth of a second or more.
+function O.graph(vault, t, slice)
   local g = cache[vault]
-  if g and t - g.scanned < O.RESCAN then return g end
-  local old = g and g.files or {}
-  local files, notes, changed = {}, {}, not g
-  for _, fl in ipairs(list_files(vault)) do
+  local p = pending[vault]
+  if not p then
+    if g and t - g.scanned < O.RESCAN then return g end
+    p = { list = list_files(vault), k = 0, old = g and g.files or {}, files = {}, notes = {},
+      changed = not g }
+    pending[vault] = p
+  end
+  local list, old, files, notes = p.list, p.old, p.files, p.notes
+  local stop, read = slice and os.clock() + slice, 0
+  while p.k < #list do
+    if slice and (read >= O.SLICE_FILES or os.clock() > stop) then return g end
+    p.k = p.k + 1
+    local fl = list[p.k]
     local prev = old[fl.rel]
     local entry = prev
     if not prev or prev.mtime ~= fl.mtime then
-      changed = true
+      p.changed, read = true, read + 1
       local fh = io.open(vault .. "/" .. fl.rel, "r")
       local text = fh and fh:read("*a") or ""
       if fh then fh:close() end
@@ -142,6 +199,8 @@ function O.graph(vault, t)
     notes[#notes + 1] = { rel = fl.rel, name = name, folder = fl.rel:match("^([^/]+)/") or "",
       targets = entry.links, degree = 0, i = #notes + 1 }
   end
+  pending[vault] = nil
+  local changed = p.changed
   for rel in pairs(old) do if not files[rel] then changed = true end end
   if not changed then g.scanned = t; return g end
   local resolve = resolver(notes)
@@ -176,7 +235,8 @@ end
 
 -- Notes the sessions touched, per vault: { [vault] = { {s, rel, read, edit, ts}... } }, and the
 -- vault touched last. `notes` keys are absolute paths, or "obsidian:<rel>" for a note reached
--- through an Obsidian MCP server (resolved against the first vault holding it).
+-- through an Obsidian MCP server (resolved against the first vault holding it). A note outside
+-- every listed vault counts in the vault its `.obsidian` folder marks, if any.
 function O.touched(list, vaults)
   local by_vault, last_vault, last_ts = {}, nil, -1
   for _, s in ipairs(list) do
@@ -193,6 +253,10 @@ function O.touched(list, vaults)
           end
         else
           vault, rel = O.locate(vaults, key)
+          if not vault and key:sub(1, 1) == "/" then
+            vault = O.discover(key)
+            if vault then rel = key:sub(#vault + 2) end
+          end
         end
         if vault then
           local read, edit = tonumber(n.r), tonumber(n.w)

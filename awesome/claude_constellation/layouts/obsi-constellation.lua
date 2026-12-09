@@ -13,7 +13,12 @@ local HUB_LABELS = 8 -- best-linked notes labelled even when nobody touched them
 local NEIGHBOR_LABELS = 15 -- neighbours of touched notes labelled while there are at most this many
 local LABEL_LEN = 30
 local BUDGET = 0.012 -- CPU seconds of simulation per frame (more while static: it won't move)
+local QUIET_BUDGET = 0.03 -- the same while it settles out of view (no brain redrawn meanwhile)
+local SCAN_SLICE = 0.006 -- CPU seconds a frame spends reading a vault's notes
+local BIG = 400 -- notes + links from which a brain settles out of view: redrawn every frame, it
+-- would cost about 0.07 ms a link
 local STILL_PX = 0.15 -- mean on-screen motion per step under which the brain counts as settled
+local QUIET_STILL_PX = 0.4 -- the same out of view: nobody watches the last drift
 
 -- Force simulation, in graph units (about a link's length).
 local REPEL, CUT, SPRING, LEN, GRAV, DAMP, COOL, MIN_HEAT = 1.0, 4, 0.08, 1.6, 0.02, 0.55, 0.985, 0.02
@@ -38,6 +43,7 @@ local function hash(str)
 end
 
 local sim = {} -- { vault, version, x, y, vx, vy, adj, heat, quiet }
+local sims = {} -- per vault, its layout: switching back to a vault shows it as it was left
 -- What is drawn: the graph and positions of the last settled layout (or the live simulation
 -- while the vault first settles in view). A rescan that changes the graph settles out of view,
 -- the old brain staying on screen from its cache: a redrawn brain costs ~30 ms a frame.
@@ -51,9 +57,9 @@ local touched_cache = { gen = -1 }
 -- Folders on a ring, each note on a spiral in its folder's disc; notes already placed by the
 -- previous scan keep their place, and the graph warms up again to make room for the new ones.
 local function reset_sim(g)
-  local old = {}
-  if sim.vault == g.vault then
-    for i, n in ipairs(sim.notes) do old[n.rel] = { sim.x[i], sim.y[i] } end
+  local old, prev = {}, sims[g.vault]
+  if prev then
+    for i, n in ipairs(prev.notes) do old[n.rel] = { prev.x[i], prev.y[i] } end
   end
   local folders, fidx = {}, {}
   for _, n in ipairs(g.notes) do
@@ -83,6 +89,7 @@ local function reset_sim(g)
   sim = { vault = g.vault, version = g.version, notes = g.notes, x = x, y = y, vx = vx, vy = vy,
     adj = adj, heat = kept > 0 and kept == #g.notes and 0.3 or 1, motion = math.huge,
     fx = {}, fy = {}, cxs = {}, cys = {}, nxt = {} } -- step()'s scratch arrays
+  sims[g.vault] = sim
 end
 
 -- One step: repulsion between nearby notes (a grid keeps it linear), springs along links and
@@ -152,12 +159,23 @@ end
 -- the last hundred steps of cooling are invisible, and each one would redraw the whole brain.
 local function settle(g, static, scale)
   if sim.heat < MIN_HEAT then return true end
-  local stop = os.clock() + (static and 0.25 or BUDGET)
+  local stop = os.clock() + (static and 0.25 or sim.quiet and QUIET_BUDGET or BUDGET)
   repeat
     step(g)
-    if sim.motion * scale < STILL_PX then sim.heat = 0 end
+    if sim.motion * scale < (sim.quiet and QUIET_STILL_PX or STILL_PX) then sim.heat = 0 end
   until sim.heat < MIN_HEAT or os.clock() > stop
   return sim.heat < MIN_HEAT
+end
+
+-- Scale at which positions X, Y (n notes) fit into box {x, y, w, h}, as fit() will draw them.
+local function fit_scale(X, Y, n, box)
+  local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+  for i = 1, n do
+    x0, x1 = math.min(x0, X[i]), math.max(x1, X[i])
+    y0, y1 = math.min(y0, Y[i]), math.max(y1, Y[i])
+  end
+  if x0 > x1 then return 60 end
+  return math.min(box.w / math.max(x1 - x0, 1), box.h / math.max(y1 - y0, 1), 60)
 end
 
 -- Fit the graph into box {x, y, w, h}; eased while it settles, so the brain grows into place,
@@ -169,7 +187,7 @@ local function fit(g, X, Y, box, f, settled, snap)
     y0, y1 = math.min(y0, Y[i]), math.max(y1, Y[i])
   end
   if x0 > x1 then x0, y0, x1, y1 = -1, -1, 1, 1 end
-  local s = math.min(box.w / math.max(x1 - x0, 1), box.h / math.max(y1 - y0, 1), 60)
+  local s = fit_scale(X, Y, #g.notes, box)
   local ox = box.x + box.w / 2 - (x0 + x1) / 2 * s
   local oy = box.y + box.h / 2 - (y0 + y1) / 2 * s
   local e = (snap or f.static or not view.s or view.vault ~= g.vault) and 1 or 0.12
@@ -339,13 +357,12 @@ return function(K, cr, w, h, f)
   local vault = last or vaults.list[1]
 
   local hx, hy = area.x + 40, area.y + 46
-  if not vault then
+  -- No brain to show: a message in the middle, the sessions around it.
+  local function bare(title, sub)
     K.bold(cr, true)
-    K.text(cr, "No Obsidian vault found", area.x + area.w / 2, area.y + area.h / 2 - 10, 18, C.fg, 0.8, true)
+    K.text(cr, title, area.x + area.w / 2, area.y + area.h / 2 - 10, 18, C.fg, 0.8, true)
     K.bold(cr, false)
-    K.text(cr, "open one in Obsidian, or add  vault = <path>  to "
-      .. "~/.config/claude-constellation/obsidian.conf",
-      area.x + area.w / 2, area.y + area.h / 2 + 18, 12, C.dim, 0.8, true)
+    K.text(cr, sub, area.x + area.w / 2, area.y + area.h / 2 + 18, 12, C.dim, 0.8, true)
     local gx, gy = area.x + area.w / 2, area.y + area.h / 2
     place_sessions(K, f, f.list, { trails = {} }, nil, nil, gx, gy, area)
     for i, s in ipairs(f.list) do
@@ -353,30 +370,46 @@ return function(K, cr, w, h, f)
       K.bold(cr, true); K.text(cr, K.name(s), s.x, s.y - 38, 13, C.fg, 0.9 * s.alpha, true); K.bold(cr, false)
       K.text(cr, K.sub(s, f.private), s.x, s.y + 46, 11, K.node_color(s), 0.8 * s.alpha, true)
     end
-    return
+  end
+  if not vault then
+    return bare("No Obsidian vault found", "open one in Obsidian, or add  vault = <path>  to "
+      .. "~/.config/claude-constellation/obsidian.conf")
   end
 
-  local live = O.graph(vault, t)
-  if sim.vault ~= live.vault or sim.version ~= live.version then
-    local quiet = shown.g ~= nil and shown.g.vault == live.vault
-    reset_sim(live)
-    sim.quiet = quiet
+  -- The vault is read a slice a frame (static: at once, nothing moves anyway); until then the
+  -- brain on screen stays.
+  local live = O.graph(vault, t, not f.static and SCAN_SLICE or nil)
+  if live and (sim.vault ~= live.vault or sim.version ~= live.version) then
+    local kept = sims[live.vault]
+    if kept and kept.version == live.version then
+      sim = kept -- laid out before: back as it was
+    else
+      reset_sim(live)
+    end
+    -- Another brain on screen, or a big one, settles out of view: the brain on screen stays
+    -- until the new one is laid out, then it is swapped in at once.
+    sim.quiet = shown.g ~= nil or #live.notes + #live.edges > BIG
   end
-  local settled = settle(live, f.static, view.vault == live.vault and view.s or 25)
+  local box = { x = area.x + 190, y = area.y + 120, w = area.w - 380, h = area.h - 220 }
+  local settled = live and settle(live, f.static, view.vault == live.vault and view.s
+    or fit_scale(sim.x, sim.y, #live.notes, box))
   local snap = false
-  if not sim.quiet or settled then
+  if live and (not sim.quiet or settled) then
     snap = sim.quiet
     sim.quiet = false
     shown = { g = live, x = sim.x, y = sim.y, adj = sim.adj }
   end
+  if not shown.g then
+    local name = f.private and "obsidian" or (vault:match("([^/]+)$") or vault)
+    return bare(name, live and ("arranging %d notes…"):format(#live.notes) or "reading notes…")
+  end
   local g, X, Y = shown.g, shown.x, shown.y
   settled = settled or g ~= live -- the brain on screen is a settled one
-  local box = { x = area.x + 190, y = area.y + 120, w = area.w - 380, h = area.h - 220 }
   local still = fit(g, X, Y, box, f, settled, snap) and settled
   local s_, ox, oy = view.s, view.ox, view.oy
   local function px(i) return X[i] * s_ + ox end
   local function py(i) return Y[i] * s_ + oy end
-  local lit = lit_notes(g, shown.adj, touched[vault], f.gen)
+  local lit = lit_notes(g, shown.adj, touched[g.vault], f.gen)
 
   -- Redrawn only when the brain or its lit notes change, or the view moves (a workarea change
   -- snaps it): not every time the sessions are read, a redrawn brain costs tens of ms.

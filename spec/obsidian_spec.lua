@@ -69,6 +69,27 @@ describe("obsidian.lua", function()
       assert.are.equal("Ideas", g.by_rel["Ideas/Beta.md"].folder)
     end)
 
+    it("resolves a link with folders by the end of the path, nearest the root if several", function()
+      H.write(vault .. "/Home.md", "[[More/Alpha]]")
+      H.write(vault .. "/Z/Deep/More/Alpha.md", "")
+      local g = O.graph(vault, 0)
+      assert.are.same({ "Deep/More/Alpha.md - Home.md", "Home.md - Ideas/Alpha.md",
+        "Ideas/Alpha.md - Ideas/Beta.md" }, edge_set(g))
+    end)
+
+    it("reads a vault a slice at a time when asked, then gives the whole graph", function()
+      O.SLICE_FILES = 1
+      local calls, g = 0
+      repeat
+        g = O.graph(vault, 0, 1)
+        calls = calls + 1
+      until g or calls > 20
+      assert.are.equal(4, calls) -- one note a call, nothing until the last
+      assert.are.same({ "Home.md - Ideas/Alpha.md", "Home.md - Ideas/Beta.md",
+        "Ideas/Alpha.md - Ideas/Beta.md" }, edge_set(g))
+      assert.are.equal(g, O.graph(vault, 1, 1)) -- then cached like any scan
+    end)
+
     it("rescans after RESCAN seconds, and only bumps the version on a change", function()
       local g = O.graph(vault, 0)
       local v = g.version
@@ -102,6 +123,18 @@ describe("obsidian.lua", function()
     assert.are.equal(40, by["/v/a"][2].edit)
     assert.are.equal("Note.md", by[dir .. "b"][1].rel)
     assert.are.equal(s2, by[dir .. "b"][1].s)
+  end)
+
+  it("finds the vault of a note outside the listed ones by its .obsidian folder", function()
+    H.write(dir .. "other/.obsidian/app.json", "{}")
+    H.write(dir .. "other/Deep/Note.md", "")
+    H.write(dir .. "plain/x.md", "")
+    local s = { notes = { [dir .. "other/Deep/Note.md"] = { r = 70 }, [dir .. "plain/x.md"] = { r = 80 },
+      ["/v/a/One.md"] = { r = 10 } } }
+    local by, last = O.touched({ s }, { "/v/a" })
+    assert.are.equal(dir .. "other", last)
+    assert.are.equal("Deep/Note.md", by[dir .. "other"][1].rel)
+    assert.is_nil(by[dir .. "plain"])
   end)
 end)
 
@@ -188,6 +221,29 @@ describe("obsi-constellation layout", function()
         [vault .. "/Beta.md"] = { r = now - 1, w = now } } })
     R.read_sessions()
     assert.is_true(frame() > first)
+  end)
+
+  it("shows a vault it switches back to as it was left, at once", function()
+    local other = e .. "other"
+    H.write(R.obsidian.CONF, "vault = " .. vault .. "\nvault = " .. other .. "\n")
+    H.write(other .. "/One.md", "[[Two]]")
+    H.write(other .. "/Two.md", "")
+    local function touch(path, ts)
+      H.session(data, "a", { project = "research", state = "tool", tool = "Read", kind = "file",
+        target = path, notes = { [path] = { r = ts } } })
+      R.read_sessions()
+    end
+    local function until_shown(name)
+      for _ = 1, 500 do
+        if draw().has_text(name) then return true end
+      end
+      return false
+    end
+    assert.is_true(until_shown("brain"))
+    touch(other .. "/One.md", now + 10)
+    assert.is_true(until_shown("other")) -- laid out out of view, then swapped in
+    touch(vault .. "/Alpha.md", now + 20)
+    assert.is_true(draw().has_text("brain")) -- no settling again: the first frame shows it
   end)
 
   it("says how to point it at a vault when there is none", function()

@@ -45,7 +45,7 @@ And one for your second brain:
 
 - **obsi-constellation**: your [Obsidian](https://obsidian.md) vault as its graph view draws it, every note a dot and every `[[link]]` a faint line, settling into place on screen. The notes the sessions read light up in blue, the ones they edit in purple with a ring, both dimming over 30 minutes, with their name and their linked neighbours named. Each session's trail joins the notes it consulted in the order it went through them (the latest step brightest, a comet running along it on each new note), and the sessions sit around the brain, beaming at their latest note. On the lock screen, note names and the vault's name are hidden.
 
-  The vault shown is the one the sessions touched last, else the one open in Obsidian (read from `~/.config/obsidian/obsidian.json`). To pick vaults yourself, list them in `~/.config/claude-constellation/obsidian.conf`:
+  The vault shown is the one the sessions touched last, else the one open in Obsidian (read from `~/.config/obsidian/obsidian.json`). A note a session touches outside the known vaults counts in the vault its parents' `.obsidian` folder marks, so a vault Claude works in shows up even if Obsidian never opened it. To pick vaults yourself, list them in `~/.config/claude-constellation/obsidian.conf`:
 
   ```ini
   vault = ~/notes/brain   # repeat the line for more
