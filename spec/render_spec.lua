@@ -33,6 +33,22 @@ describe("render.lua", function()
   describe("emote", function()
     local t = os.time({ year = 2026, month = 6, day = 15, hour = 12 })
 
+    it("draws opencode sessions with their own mascot", function()
+      local oc = function(st) st.app = "opencode"; return st end
+      assert.are.equal("opencode/reading", (R.emote(oc({ state = "tool", tool = "Grep" }), t)))
+      assert.are.equal("opencode/typing", (R.emote(oc({ state = "tool", tool = "Bash" }), t)))
+      assert.are.equal("opencode/thinking", (R.emote(oc({ state = "thinking" }), t)))
+      assert.are.equal("opencode/listening", (R.emote(oc({ state = "permission" }), t)))
+      assert.are.equal("opencode/party", (R.emote(oc({ state = "done", since = t - 5 }), t)))
+      assert.are.equal("opencode/idle", (R.emote(oc({ state = "done", since = t - 3600, sid = "x" }), t)))
+      assert.are.equal("opencode/sleeping", (R.emote(oc({ state = "idle", stale = true }), t)))
+      local name, loops = R.emote(oc({ state = "idle" }), t)
+      assert.are.equal("opencode/rest", name)
+      assert.is_false(loops)
+      -- Claude Code sessions keep Clawd.
+      assert.are.equal("clawd/thinking", (R.emote({ state = "thinking" }, t)))
+    end)
+
     it("reads, codes or types depending on the running tool", function()
       assert.are.equal("clawd/reading", (R.emote({ state = "tool", tool = "Grep" }, t)))
       assert.are.equal("clawd/coding", (R.emote({ state = "tool", tool = "Edit" }, t)))
@@ -93,6 +109,16 @@ describe("render.lua", function()
       local rec = draw()
       assert.is_true(rec.has_text("new-proj"))
       assert.is_false(rec.has_text("old-proj"))
+    end)
+
+    it("names a session from another agent after its project and agent", function()
+      H.session(data, "oc", { project = "api", app = "opencode" })
+      H.session(data, "cc", { project = "web" })
+      R.read_sessions()
+      local rec = draw()
+      assert.is_true(rec.has_text("api · opencode"))
+      assert.is_true(rec.has_text("web"))
+      assert.is_false(rec.has_text("web · opencode"))
     end)
 
     it("skips corrupt and non-json files", function()
@@ -839,7 +865,9 @@ describe("sprite assets", function()
 
   for _, name in ipairs({ "clawd/thinking", "clawd/typing", "clawd/listening", "clawd/birthday",
     "clawd/sleeping", "clawd/reading", "clawd/coding", "clawd/coffee", "clawd/guitar", "clawd/watering",
-    "clawd/eating", "clawd/photo", "clawd/christmas", "clawd/halloween", "clawd/valentine", "crab" }) do
+    "clawd/eating", "clawd/photo", "clawd/christmas", "clawd/halloween", "clawd/valentine", "crab",
+    "opencode/thinking", "opencode/typing", "opencode/reading", "opencode/coding", "opencode/listening",
+    "opencode/party", "opencode/idle", "opencode/sleeping", "opencode/rest" }) do
     it(name .. " is listed and its strip splits into equal cells", function()
       local n = manifest[name]
       assert.is_number(n)

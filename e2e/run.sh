@@ -8,6 +8,7 @@ set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
 HOME=$(mktemp -d)
 export HOME
+unset XDG_CONFIG_HOME # the installer would write the opencode plugin into the real one
 trap 'rm -rf "$HOME"' EXIT
 luas=${*:-lua5.4 lua5.1 luajit}
 

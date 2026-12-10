@@ -10,6 +10,7 @@ Animated wallpaper for AwesomeWM: every active Claude Code session shows up as a
 - **Subagents**: every subagent a session spawns is a mini Clawd circling it, labelled with the Agent call's description: it runs during a tool call (with its last targets as tiny dots), walks while thinking, stops and listens on a permission (and catches up afterwards), then parties and fades out once done. Past 6 running subagents they are grouped by type ("general-purpose ×10") with the most urgent member's state, and past 6 groups the smallest merge into "+k agents". On the lock screen, only the agent type is shown.
 - **Links between sessions**: two sessions that used the same resource within the last half hour are joined by a labelled curve ("⇄ tmux 0", "⇄ deploy.yml") with a glow running along it. Recognised resources: the same file (Read/Edit/Write), or the same tmux session driven via `tmux … -t <target>` (including `-t $P` with `P=0:0`, or a `for p in 0:0.0 0:0.1` loop). On the lock screen, only "tmux" / "file" is shown.
 - **Colours by kind**: file = blue, shell = green, search = cyan, web = magenta, agent = yellow, mcp = red.
+- **opencode sessions**: [opencode](https://opencode.ai) (2.x) sessions show up too, named after their project followed by "· opencode" (`api · opencode`), with the same states, satellites, links and subagents (opencode's child sessions). Instead of Clawd they get their own mascot, a little terminal-window bot with the same emotes (thinking, typing, reading, coding, listening, party, idle, sleeping, walking as a subagent), drawn by `scripts/opencode-sprites.py`. See [opencode](#opencode).
 
 ## Layouts
 
@@ -211,6 +212,7 @@ The lock screen shows the same graphs, through `~/.cache/claude-constellation/gr
 ## How it works
 
 - `hooks/track.js` is a Claude Code hook. It runs from `SessionStart` (the session shows up idle before its first prompt) and writes `~/.claude/constellation/<session_id>.json` (state, tool, target, history, a 30-minute timeline of tool calls, subagents) and deletes the file on `SessionEnd`. Subagents come from `SubagentStart`/`SubagentStop` and from the `agent_id` that tool events carry when a subagent runs them, so their calls never show up as the session's own.
+- `hooks/opencode.mjs` is an opencode 2.x plugin doing the same for opencode: it turns opencode's events (`session.created`, `session.execution.*`, `permission.asked`/`replied`, `session.deleted`) and tool hooks into the events `track.js` takes, and runs `track.js` with them, one at a time per session. See [opencode](#opencode).
 - **Sessions already open**: `render.lua` also reads Claude Code's internal registry (`~/.claude/sessions/<pid>.json`) to show, idle, live sessions that have no hook file yet (opened before the install, or with no activity). The process must exist and its start time must match. Undocumented format: at worst these sessions don't show up, and the hooks stay the main source.
 - `awesome/claude_constellation/` is the Lua module: `render.lua` reads the sessions and draws them (cairo, no Awesome dependency) through one of the `layouts/`, `init.lua` hooks it into Awesome, `saver.lua` animates it on the lock screen. It creates a `type = "desktop"` wibox below all windows on the primary screen and draws with Cairo. It runs at 12 fps while a session is working, 8 fps otherwise.
 - **GPU or CPU**: by default (`auto`) it renders on the GPU whenever one is found (a graphics driver other than a firmware framebuffer or virtual display bound to `/sys/class/drm/cardN`): it draws straight onto the X surface, which the X server renders with the driver, and keeps the cached glows and Clawd frames as X pixmaps in video memory. Without a GPU it draws into an in-memory image (pixman) and copies the frame in one paint. The check runs every second, so it follows a GPU that appears or goes away; a GPU frame that fails switches to the CPU for the rest of the session. To force one (remembered, and used by the lock screen too):
@@ -270,6 +272,12 @@ echo 'awesome.restart()' | awesome-client
 `install.js` keeps a backup of `settings.json` (`settings.json.bak-constellation`, overwritten on every run) and never replaces a `~/.local/bin/constellation-layout` it did not create.
 
 Only one checkout should be installed at a time. Before installing from another clone or worktree, run `node install.js --uninstall` in the one currently installed; otherwise both checkouts' hooks run side by side and write the same session files.
+
+### opencode
+
+When opencode has been set up (`~/.config/opencode` exists, or `$XDG_CONFIG_HOME/opencode`), `install.js` also writes `~/.config/opencode/plugins/claude-constellation.js`, a two-line plugin that loads `hooks/opencode.mjs` from the install. Restart opencode to load it; with the background service: `opencode service restart`. `--uninstall` removes it, and a file of that name it did not write is left alone. Run opencode once before installing, or install again after.
+
+The plugin runs inside opencode's server, so sessions show up from every TUI, `opencode run` or web client using it. opencode keeps sessions after their window closes: a session's file goes when it is deleted or archived, or when the server stops; otherwise it is dimmed after 10 minutes and hidden after 3 hours, like any quiet session. Tool names and inputs are translated to Claude Code's (`read` → Read, `shell` → Bash, `subagent` → Agent, a `patch` to the file it changes). A subagent is opencode's child session: it orbits its parent, labelled with the subagent call's description. The `question` tool shows the session as waiting for you.
 
 ### Animated lock screen (xsecurelock)
 

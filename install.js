@@ -4,6 +4,8 @@
 //  - symlinks the AwesomeWM module to ~/.config/awesome/ui/desktop/claude_constellation
 //  - symlinks the `constellation-layout`, `-eco`, `-menu`, `-promview-login`, `-grafana-token`
 //    and `-lock` commands to ~/.local/bin
+//  - writes ~/.config/opencode/plugins/claude-constellation.js, which loads hooks/opencode.mjs, when
+//    opencode is set up here (it tracks opencode sessions too)
 // Usage: node install.js [--lock-only] [--uninstall]
 //  --lock-only: just the hooks and `constellation-lock`, for the lock screen without AwesomeWM
 //  (leaves an Awesome module link or other commands already installed alone).
@@ -81,6 +83,32 @@ if (!uninstall && !lockOnly) {
   fs.symlinkSync(path.join(__dirname, "awesome", "claude_constellation"), link);
   console.log(`Linked ${link}`);
   console.log('Add to rc.lua: pcall(require, "ui.desktop.claude_constellation")');
+}
+
+// opencode: a plugin file that loads hooks/opencode.mjs, in opencode's global plugins folder, when
+// opencode has a config folder (it has run here). Only a file we wrote is replaced or removed.
+const ocDir = path.join(process.env.XDG_CONFIG_HOME || path.join(home, ".config"), "opencode");
+const ocPlugin = path.join(ocDir, "plugins", "claude-constellation.js");
+const OC_MARK = "// Added by claude-constellation install.js";
+let ocCurrent = null;
+try { ocCurrent = fs.readFileSync(ocPlugin, "utf8"); } catch {}
+const ocOurs = ocCurrent !== null && ocCurrent.startsWith(OC_MARK);
+if (uninstall) {
+  if (ocOurs) {
+    fs.rmSync(ocPlugin, { force: true });
+    console.log(`Removed ${ocPlugin}`);
+  }
+} else if (ocCurrent !== null && !ocOurs) {
+  console.log(`Skipped ${ocPlugin}: it already exists and is not ours`);
+} else if (fs.existsSync(ocDir)) {
+  fs.mkdirSync(path.dirname(ocPlugin), { recursive: true });
+  fs.writeFileSync(ocPlugin, [
+    `${OC_MARK}: shows opencode sessions in the constellation.`,
+    `import constellation from ${JSON.stringify(path.join(__dirname, "hooks", "opencode.mjs"))};`,
+    `export default constellation({ node: ${JSON.stringify(process.execPath)} });`,
+    "",
+  ].join("\n"));
+  console.log(`Wrote ${ocPlugin} (opencode sessions; restart opencode to load it)`);
 }
 
 // A command link is only replaced or removed when it is ours: never clobber another tool.

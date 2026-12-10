@@ -134,4 +134,35 @@ describe("install.js", () => {
     expect(hooks.Stop).toEqual([{ hooks: [{ type: "command", command: "other-tool stop" }] }]);
     expect(exists(link())).toBe(false);
   });
+
+  describe("opencode plugin", () => {
+    const ocDir = () => path.join(h.home, ".config", "opencode");
+    const plugin = () => path.join(ocDir(), "plugins", "claude-constellation.js");
+    // XDG_CONFIG_HOME pinned to the fake HOME: never the real one from the environment.
+    const run = (...args) => runNode(INSTALL, args, { home: h.home, env: { XDG_CONFIG_HOME: path.join(h.home, ".config") } });
+
+    it("writes a plugin loading hooks/opencode.mjs when opencode is set up, and removes it", async () => {
+      fs.mkdirSync(ocDir(), { recursive: true });
+      expect((await run()).code).toBe(0);
+      const src = fs.readFileSync(plugin(), "utf8");
+      expect(src).toContain(JSON.stringify(path.join(ROOT, "hooks", "opencode.mjs")));
+      expect(src).toContain(`node: ${JSON.stringify(process.execPath)}`);
+      await run("--uninstall");
+      expect(exists(plugin())).toBe(false);
+    });
+
+    it("does nothing without opencode", async () => {
+      await run();
+      expect(exists(ocDir())).toBe(false);
+    });
+
+    it("leaves a plugin file it did not write alone", async () => {
+      fs.mkdirSync(path.dirname(plugin()), { recursive: true });
+      fs.writeFileSync(plugin(), "export default {}\n");
+      const r = await run();
+      expect(r.stdout).toContain("not ours");
+      await run("--uninstall");
+      expect(fs.readFileSync(plugin(), "utf8")).toBe("export default {}\n");
+    });
+  });
 });

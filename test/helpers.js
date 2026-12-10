@@ -24,11 +24,11 @@ export function tmpHome() {
 }
 
 // Run a node script with argv, a stdin payload (object -> JSON) and HOME=home.
-// CLAUDE_PROJECT_DIR is dropped (tests run from a Claude session would inherit it) unless
-// passed in `env`.
+// CLAUDE_PROJECT_DIR is dropped (tests run from a Claude session would inherit it), and so is
+// XDG_CONFIG_HOME (it would point the installer at the real ~/.config), unless passed in `env`.
 export function runNode(script, args, { home, stdin = "", env = {} } = {}) {
   return new Promise((resolve, reject) => {
-    const { CLAUDE_PROJECT_DIR, ...base } = process.env;
+    const { CLAUDE_PROJECT_DIR, XDG_CONFIG_HOME, ...base } = process.env;
     const child = spawn(process.execPath, [script, ...args], {
       env: { ...base, HOME: home, ...env },
       stdio: ["pipe", "pipe", "pipe"],

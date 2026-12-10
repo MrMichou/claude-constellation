@@ -142,6 +142,26 @@ local function set(cr, c, a) cr:set_source_rgba(c[1], c[2], c[3], a or 1) end
 local manifest = R.read_json(FRAMES_DIR .. "sprites.json")
 if type(manifest) ~= "table" then manifest = {} end
 
+-- opencode sessions (and their subagents) get their own mascot, a terminal-window bot drawn by
+-- scripts/opencode-sprites.py, in place of Clawd: each Clawd emote maps to one of its strips.
+-- A strip missing from the manifest falls back to Clawd.
+local OPENCODE_EMOTE = {
+  ["clawd/thinking"] = "opencode/thinking", ["clawd/typing"] = "opencode/typing",
+  ["clawd/reading"] = "opencode/reading", ["clawd/coding"] = "opencode/coding",
+  ["clawd/listening"] = "opencode/listening", ["clawd/sleeping"] = "opencode/sleeping",
+  ["clawd/birthday"] = "opencode/party", ["clawd/christmas"] = "opencode/party",
+  ["clawd/halloween"] = "opencode/party", ["clawd/valentine"] = "opencode/party",
+  crab = "opencode/rest",
+}
+for _, h in ipairs(HOBBIES) do OPENCODE_EMOTE[h] = "opencode/idle" end
+
+-- The sprite set to draw emote `name` with for session s.
+local function mascot(s, name)
+  local mapped = s and s.app == "opencode" and OPENCODE_EMOTE[name]
+  if mapped and manifest[mapped] then return mapped end
+  return name
+end
+
 -- Backend of the frame being drawn ("gpu" or "cpu", see R.draw) and the offscreen surfaces
 -- it caches: on the GPU they are made similar to the target (on X, pixmaps in video memory,
 -- so blitting them stays on the GPU); on the CPU, or if the target can't make them, images.
@@ -586,8 +606,8 @@ local function hobby(s, t)
   return HOBBIES[(h + math.floor(t / HOBBY_TURN)) % #HOBBIES + 1]
 end
 
--- Emote for a session's state, plus whether it loops (the resting crab is a still pose).
-function R.emote(s, t)
+-- Clawd's emote for a session's state, plus whether it loops (the resting crab is a still pose).
+local function clawd_emote(s, t)
   if s.state == "tool" then return CLAWD[TOOL_EMOTE[s.tool or ""] or "tool"], true end
   if is_active(s) or s.state == "waiting" then return CLAWD[s.state], true end
   if s.stale then return CLAWD.sleeping, true end
@@ -597,6 +617,12 @@ function R.emote(s, t)
     return hobby(s, t), true
   end
   return CLAWD.rest, false
+end
+
+-- The emote drawn for a session: Clawd's, or its opencode counterpart (see mascot).
+function R.emote(s, t)
+  local name, loops = clawd_emote(s, t)
+  return mascot(s, name), loops
 end
 local emote = R.emote
 
@@ -786,7 +812,12 @@ function K.place(s, tx, ty, f, rate)
   s.y = s.y and s.y + (ty - s.y) * e or ty
 end
 
-function K.name(s) return (s.project and s.project ~= "") and s.project or s.id:sub(1, 8) end
+-- A session's name: its project, followed by its agent when not Claude Code ("api · opencode").
+function K.name(s)
+  local name = (s.project and s.project ~= "") and s.project or s.id:sub(1, 8)
+  if type(s.app) == "string" and s.app ~= "" then name = name .. " · " .. s.app end
+  return name
+end
 
 -- State line under a session; the running tool's target is hidden when private.
 function K.sub(s, private)
@@ -989,11 +1020,11 @@ function K.runners(cr, s, f)
 
     local cells, idx, fps
     if r.state == "tool" or r.state == "thinking" then
-      cells, fps = sprite_set(CLAWD.rest), running and 24 or 10
+      cells, fps = sprite_set(mascot(s, CLAWD.rest)), running and 24 or 10
     elseif r.state == "done" then
-      cells, fps = sprite_set(CLAWD.done), SPRITE_FPS
+      cells, fps = sprite_set(mascot(s, CLAWD.done)), SPRITE_FPS
     else
-      cells, fps = sprite_set(CLAWD.permission), SPRITE_FPS
+      cells, fps = sprite_set(mascot(s, CLAWD.permission)), SPRITE_FPS
     end
     idx = math.floor(t * fps + i * 5)
     if #cells > 0 then

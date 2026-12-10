@@ -16,5 +16,14 @@
   "clawd/walk": 23,
   "clawd/watering": 68,
   "crab": 20,
+  "opencode/coding": 12,
+  "opencode/idle": 16,
+  "opencode/listening": 12,
+  "opencode/party": 16,
+  "opencode/reading": 12,
+  "opencode/rest": 9,
+  "opencode/sleeping": 16,
+  "opencode/thinking": 12,
+  "opencode/typing": 8,
   "web": 8
 }
