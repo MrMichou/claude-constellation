@@ -15,6 +15,9 @@ All notable changes to claude-constellation are documented here. This project fo
 ### Changed
 - The `hud` layout is now called `hud-promview`. `hud` is still accepted everywhere (a saved choice, `constellation-layout hud`) and means hud-promview.
 
+### Fixed
+- Awesome no longer runs out of file descriptors. The directories polled every second (sessions, power supply, DRM) stayed open until Lua collected them; when that came late, Awesome hit its 1024 open files limit and aborted ("Creating pipes for GWakeup: Too many open files"), which ended the X session. They are now closed as soon as they are read.
+
 ## [0.5.1] - 2026-11-10
 
 ### Changed
