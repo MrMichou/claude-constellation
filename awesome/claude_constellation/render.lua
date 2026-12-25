@@ -389,7 +389,7 @@ local function read_registry(seen)
       Gio.FileQueryInfoFlags.NONE)
     if not en then return end
     while true do
-      local info = en:next_file(); if not info then break end
+      local info = en:next_file(); if not info then en:close(); break end
       local name = info:get_name()
       if name:match("^%d+%.json$") then
         local stamp = file_stamp(info)
@@ -470,7 +470,7 @@ function R.read_sessions()
       Gio.FileQueryInfoFlags.NONE)
     if not en then return end
     while true do
-      local info = en:next_file(); if not info then break end
+      local info = en:next_file(); if not info then en:close(); break end
       local sid = info:get_name():match("^(.+)%.json$")
       if sid then
         local stamp = file_stamp(info)
@@ -525,7 +525,7 @@ function R.on_battery()
       :enumerate_children("standard::name", Gio.FileQueryInfoFlags.NONE)
     if not en then return end
     while true do
-      local info = en:next_file(); if not info then break end
+      local info = en:next_file(); if not info then en:close(); break end
       local dev = PS_DIR .. info:get_name() .. "/"
       if read_line(dev .. "type") == "Battery" and read_line(dev .. "scope") ~= "Device"
         and read_line(dev .. "status") == "Discharging" then
@@ -556,7 +556,7 @@ function R.has_gpu()
       :enumerate_children("standard::name", Gio.FileQueryInfoFlags.NONE)
     if not en then return end
     while true do
-      local info = en:next_file(); if not info then break end
+      local info = en:next_file(); if not info then en:close(); break end
       local name = info:get_name()
       if name:match("^card%d+$") then
         local f = io.open(DRM_DIR .. name .. "/device/uevent", "r")
