@@ -6,6 +6,8 @@ All notable changes to claude-constellation are documented here. This project fo
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
 ### Added
 - **opencode sessions**. opencode 2.x sessions show up next to Claude Code ones, named "<project> · opencode", with their tool calls, permissions, links and subagents (child sessions), drawn as their own mascot: a terminal-window bot with the same emotes as Clawd (sprites drawn by `scripts/opencode-sprites.py`). `install.js` writes a small plugin into `~/.config/opencode/plugins/` that loads `hooks/opencode.mjs`; it translates opencode's events and tool hooks into `track.js` events.
 - **`bootstrap.sh`: install without cloning**. `curl -fsSL .../bootstrap.sh | sh` downloads the latest release (or `--version X.Y.Z`), checks it against `SHA256SUMS`, unpacks it into `~/.local/share/claude-constellation-X.Y.Z` and runs `install-arch.sh` (or `node install.js` off Arch). Run again to upgrade: it uninstalls the install in use first (a clone or an older release), then deletes older release folders. `--uninstall` removes it all. Releases now also publish `SHA256SUMS` and `bootstrap.sh`.
